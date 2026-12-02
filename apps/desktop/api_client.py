@@ -171,9 +171,9 @@ class ApiClient:
         self._request("DELETE", f"/api/books/{book_id}")
 
     def ingest_book(self, path: str | Path, title: str = "", author: str = "", category_id: int | None = None,
-                    cover: str | Path | None = None, is_public: bool = False) -> dict[str, Any]:
+                    cover: str | Path | None = None, is_public: bool = False, description: str = "") -> dict[str, Any]:
         file_path = Path(path)
-        data: dict[str, Any] = {k: v for k, v in (("title", title), ("author", author)) if v}
+        data: dict[str, Any] = {k: v for k, v in (("title", title), ("author", author), ("description", description)) if v}
         if category_id is not None:
             data["category_id"] = str(category_id)
         if is_public:
@@ -189,8 +189,103 @@ class ApiClient:
                 if cover:
                     cover_handle.close()
 
+    def set_follow(self, book_id: int, kind: str, following: bool) -> None:
+        """Follow a public book's new chapters (kind "book") or its author's new books (kind "author")."""
+        self._request("PUT", f"/api/books/{book_id}/follow", json={"kind": kind, "following": following})
+
+    def add_chapter(self, book_id: int, path: str | Path, title: str = "") -> dict[str, Any]:
+        """The text of a file becomes the book's new last chapter."""
+        file_path = Path(path)
+        with file_path.open("rb") as handle:
+            return self._json("POST", f"/api/books/{book_id}/chapters", data={"title": title} if title else {},
+                              files={"file": (file_path.name, handle)}, timeout=120)
+
+    def system_stats(self, days: int = 30) -> dict[str, Any]:
+        """Admin only: use of the whole system (members only), TTS usage."""
+        return self._json("GET", "/api/admin/stats", params={"days": days})
+
+    def download_system_stats(self, days: int, fmt: str, target: str | Path) -> None:
+        """Admin only: the report as an Excel ("xlsx") or CSV file."""
+        response = self._request("GET", "/api/admin/stats/export", params={"days": days, "format": fmt}, timeout=60)
+        Path(target).write_bytes(response.content)
+
+    def pronunciations(self) -> list[dict[str, Any]]:
+        return self._json("GET", "/api/admin/pronunciations")
+
+    def add_pronunciation(self, word: str, spoken: str) -> dict[str, Any]:
+        return self._json("POST", "/api/admin/pronunciations", json={"word": word, "spoken": spoken})
+
+    def delete_pronunciation(self, entry_id: int) -> None:
+        self._request("DELETE", f"/api/admin/pronunciations/{entry_id}")
+
+    # -- search, goals, reviews, collections, audit ---------------------------------------------
+
+    def search_in_book(self, book_id: int, query: str) -> dict[str, Any]:
+        """{"query", "hits": [{sentence_index, chapter_index, chapter_title, text}], "has_more"}."""
+        return self._json("GET", f"/api/books/{book_id}/search", params={"q": query, "limit": 30})
+
+    def goals(self) -> dict[str, Any]:
+        return self._json("GET", "/api/goals")
+
+    def set_goal(self, minutes: int) -> dict[str, Any]:
+        return self._json("PUT", "/api/goals", json={"goal_minutes": minutes})
+
+    def reviews(self, book_id: int) -> dict[str, Any]:
+        return self._json("GET", f"/api/books/{book_id}/reviews")
+
+    def save_review(self, book_id: int, rating: int, comment: str = "") -> None:
+        self._request("PUT", f"/api/books/{book_id}/review", json={"rating": rating, "comment": comment})
+
+    def delete_my_review(self, book_id: int) -> None:
+        self._request("DELETE", f"/api/books/{book_id}/review")
+
+    def remove_review(self, book_id: int, user_id: int) -> None:
+        """Admin only: remove somebody's review."""
+        self._request("DELETE", f"/api/books/{book_id}/reviews/{user_id}")
+
+    def collections(self, book_id: int | None = None) -> list[dict[str, Any]]:
+        return self._json("GET", "/api/collections", params={"book_id": book_id} if book_id is not None else None)
+
+    def collection(self, collection_id: int) -> dict[str, Any]:
+        return self._json("GET", f"/api/collections/{collection_id}")
+
+    def create_collection(self, name: str, description: str = "") -> dict[str, Any]:
+        return self._json("POST", "/api/collections", json={"name": name, "description": description})
+
+    def update_collection(self, collection_id: int, name: str | None = None, description: str | None = None) -> dict[str, Any]:
+        body = {k: v for k, v in (("name", name), ("description", description)) if v is not None}
+        return self._json("PATCH", f"/api/collections/{collection_id}", json=body)
+
+    def delete_collection(self, collection_id: int) -> None:
+        self._request("DELETE", f"/api/collections/{collection_id}")
+
+    def add_to_collection(self, collection_id: int, book_id: int) -> None:
+        self._request("PUT", f"/api/collections/{collection_id}/books/{book_id}")
+
+    def remove_from_collection(self, collection_id: int, book_id: int) -> None:
+        self._request("DELETE", f"/api/collections/{collection_id}/books/{book_id}")
+
+    def audit_log(self) -> list[dict[str, Any]]:
+        """Admin only: what administrators did to the shared content, newest first."""
+        return self._json("GET", "/api/admin/audit")
+
+    def send_announcement(self, title: str, body: str = "") -> dict[str, Any]:
+        """Admin only: a message on every other account's bell. {"sent": n}."""
+        return self._json("POST", "/api/admin/announcements", json={"title": title, "body": body})
+
+    def notifications(self) -> dict[str, Any]:
+        """The bell: {"unread": n, "items": [...]} (newest first)."""
+        return self._json("GET", "/api/notifications")
+
+    def mark_notifications_read(self, ids: list[int] | None = None) -> None:
+        self._request("POST", "/api/notifications/read", json={"ids": ids})
+
     def get_sentences(self, book_id: int) -> list[dict[str, Any]]:
         return self._json("GET", f"/api/books/{book_id}/sentences")["sentences"]
+
+    def get_book(self, book_id: int) -> dict[str, Any]:
+        """One book with its description, listening time and this reader's shelf state and progress."""
+        return self._json("GET", f"/api/books/{book_id}")
 
     def get_chapters(self, book_id: int) -> list[dict[str, Any]]:
         return self._json("GET", f"/api/books/{book_id}/chapters")["chapters"]
@@ -279,7 +374,8 @@ class ApiClient:
     def set_default_voice(self, voice_id: str) -> dict[str, Any]:
         return self._json("PUT", "/api/admin/default-voice", json={"voice_id": voice_id})
 
-    def admin_users(self) -> list[dict[str, Any]]:
+    def admin_users(self) -> dict[str, Any]:
+        """{"users": [members], "admin_count": n}."""
         return self._json("GET", "/api/admin/users")
 
     def preview_voice(self, voice_id: str) -> tuple[bytes, str]:

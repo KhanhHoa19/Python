@@ -489,8 +489,6 @@ def test_logging_out_keeps_the_api_client_open_for_the_sign_in_window(app) -> No
 
 
 def test_dialogs_claim_the_keyboard_and_pick_files_through_one_helper(app, book, monkeypatch) -> None:
-    import tkinter
-
     from ui.dialogs import UploadDialog
 
     dialog = UploadDialog(app, app.ctx, lambda r: None)
@@ -499,7 +497,241 @@ def test_dialogs_claim_the_keyboard_and_pick_files_through_one_helper(app, book,
     monkeypatch.setattr(dialog, "focus_force", lambda: calls.append("focus_force"), raising=False)
     dialog._claim_keyboard()  # nothing in this dialog has the keyboard (the stub reports no focus): take it
     assert calls == ["lift", "focus_force"]
-    monkeypatch.setattr(tkinter.filedialog, "askopenfilename", lambda **kw: "/tmp/x.txt")
+    from ui import native_dialog
+
+    monkeypatch.setattr(native_dialog, "open_file", lambda parent, title="", filetypes=None: "/tmp/x.txt")
     assert dialog.pick_file(title="t") == "/tmp/x.txt"
     dialog._choose()  # the real handler goes through the same helper and fills the title from the file name
     assert dialog.title_entry.get() == "X"
+
+
+def test_book_detail_page_opens_from_a_card_and_listening_starts_from_it(app, admin_api, book, tmp_path) -> None:
+    from ui.app import TAB_BOOK, TAB_EXPLORE, TAB_READER
+
+    text = tmp_path / "chi_tiet.txt"
+    text.write_text("Chương 1\n\nMột câu đầu tiên. Một câu nữa.\n\nChương 2\n\nCâu của chương hai. Câu cuối.", encoding="utf-8")
+    public = admin_api.ingest_book(text, title="Sách hệ thống", is_public=True, description="Mô tả của admin")["book_id"]
+
+    app.tabs.set(TAB_EXPLORE, notify=True)
+    pump(app)
+    app.explore_tab.refresh()
+    pump(app)
+    assert any(b["id"] == public for b in app.explore_tab.books)
+    app.open_book(public)  # what the cover, the title and "Xem chi tiết" of a card do
+    pump(app)
+    detail = app.book_detail_tab
+    assert app.tabs.get() == TAB_BOOK and detail.book["id"] == public
+    assert detail.book["description"] == "Mô tả của admin" and [c["title"] for c in detail.chapters] == ["Chương 1", "Chương 2"]
+    assert detail.book["on_shelf"] is False and not detail._can_edit()  # a member cannot edit a system book
+
+    app.close_book_detail()  # "Quay lại" goes back to where the page was opened from
+    assert app.tabs.get() == TAB_EXPLORE
+    app.open_book(public)
+    pump(app)
+    detail._listen(detail.chapters[1]["start_sentence_index"])  # "Nghe từ đây" on chapter 2: shelves it, then opens the reader there
+    pump(app, 1.0)
+    assert app.tabs.get() == TAB_READER and app.ctx.reader.book.book_id == public
+    assert app.ctx.reader.index == detail.chapters[1]["start_sentence_index"]
+    assert app.ctx.api.get_book(public)["on_shelf"] is True
+
+
+def test_edit_dialog_shows_and_saves_the_description(app, book) -> None:
+    from ui.dialogs import EditBookDialog
+
+    api = app.ctx.api
+    api.update_book(book["book_id"], description="Mô tả cũ")
+    listed = api.list_books()[0]  # a list entry has no description
+    assert "description" not in listed
+    dialog = EditBookDialog(app, app.ctx, listed, on_saved=lambda saved: None)
+    pump(app)
+    assert dialog._original == "Mô tả cũ"  # loaded in the background, so it is never overwritten by accident
+    dialog.description_box._value = "Mô tả mới"
+    dialog._save()
+    pump(app)
+    assert api.get_book(book["book_id"])["description"] == "Mô tả mới"
+
+
+def test_bell_shows_news_about_followed_books_and_opens_the_book(app, admin_api, tmp_path) -> None:
+    from ui.app import TAB_BOOK
+
+    text = tmp_path / "theo_doi.txt"
+    text.write_text("Chương 1\n\nMột câu đầu tiên. Một câu nữa.", encoding="utf-8")
+    public = admin_api.ingest_book(text, title="Truyện theo dõi", author="Nam Cao", is_public=True)["book_id"]
+    app.open_book(public)  # the detail page offers "Theo dõi"
+    pump(app)
+    assert app.book_detail_tab.book["following_book"] is False
+    app.book_detail_tab._follow("book", True)
+    pump(app)
+    assert app.book_detail_tab.book["following_book"] is True
+
+    more = tmp_path / "them.txt"
+    more.write_text("Nội dung của chương mới. Có hai câu.", encoding="utf-8")
+    admin_api.add_chapter(public, more, "Chương hai")  # the admin adds a chapter
+    app.bell.refresh()
+    pump(app)
+    assert app.bell.unread == 1 and app.bell.items[0]["title"] == "Chương mới: Truyện theo dõi"
+    app.bell.toggle()  # drops the list down
+    assert app.bell._open
+    app.bell._choose(app.bell.items[0])  # clicking the news opens the book and marks it read
+    pump(app)
+    assert app.tabs.get() == TAB_BOOK and app.book_detail_tab.book["id"] == public
+    assert [c["title"] for c in app.book_detail_tab.chapters] == ["Chương 1", "Chương hai"]
+    assert app.bell.unread == 0 and not app.bell._open
+
+
+def test_admin_announcement_reaches_the_bell(app, admin_api) -> None:
+    assert admin_api.send_announcement("Bảo trì tối nay", "22:00")["sent"] >= 1
+    app.bell.refresh()
+    pump(app)
+    assert app.bell.unread >= 1
+    news = next(n for n in app.bell.items if n["kind"] == "system")
+    assert (news["title"], news["body"], news["book_id"]) == ("Bảo trì tối nay", "22:00", None)
+    app.bell._choose(news)  # a message with no book only closes the list and is marked read
+    pump(app)
+    assert all(n["is_read"] for n in app.bell.items if n["kind"] == "system")
+
+
+def test_an_administrator_only_has_quan_tri_and_previews_books_from_it(fake_tk, admin_api, tmp_path) -> None:
+    from ui.app import TAB_ADMIN, TAB_BOOK, TAB_READER, App
+
+    text = tmp_path / "xem_thu.txt"
+    text.write_text("Chương 1\n\nMột câu đầu tiên. Một câu nữa.", encoding="utf-8")
+    public = admin_api.ingest_book(text, title="Sách xem thử", author="Nam Cao", is_public=True)["book_id"]
+    admin = App(admin_api, FakeOutput(duration=0.02), admin_api.me())
+    try:
+        pump(admin)
+        assert admin.tabs.get() == TAB_ADMIN and list(admin.tabs._buttons) == [TAB_ADMIN]  # the only button in the sidebar
+        assert admin.bell is None and admin.ctx.reader.book is None  # no bell; no half-read book reopened on start
+        admin.open_book(public)  # the "Chi tiết" button of a system book
+        pump(admin)
+        assert admin.tabs.get() == TAB_BOOK and admin.book_detail_tab.book["id"] == public
+        admin.book_detail_tab._listen(None)  # "Nghe thử"
+        pump(admin, 1.0)
+        assert admin.tabs.get() == TAB_READER
+        admin.close_book_detail()
+        assert admin.tabs.get() == TAB_ADMIN
+    finally:
+        admin.ui.close()
+
+
+def test_admin_stats_view_loads_the_report_and_exports_it(fake_tk, admin_api, tmp_path) -> None:
+    from ui.app import App
+
+    admin = App(admin_api, FakeOutput(duration=0.02), admin_api.me())
+    try:
+        pump(admin)
+        admin.admin_tab.refresh()  # opens on "Thống kê"
+        pump(admin)
+        assert admin.admin_tab.section.get() == "Thống kê"
+        report = admin_api.system_stats(7)
+        assert report["totals"]["admins"] == 1 and len(report["daily"]) == 7
+        from ui.system_stats_view import SystemStatsView
+
+        stats = SystemStatsView(admin.admin_tab, admin.ctx)
+        stats.refresh()
+        pump(admin)
+        assert stats.report["days"] == 30 and stats.report["totals"]["admins"] == 1
+        csv = tmp_path / "r.csv"
+        admin_api.download_system_stats(7, "csv", csv)
+        assert csv.read_bytes().startswith(b"\xef\xbb\xbf")
+    finally:
+        admin.ui.close()
+
+
+def test_admin_pronunciation_section_adds_and_removes_entries(fake_tk, admin_api) -> None:
+    from ui.app import App
+
+    admin = App(admin_api, FakeOutput(duration=0.02), admin_api.me())
+    try:
+        pump(admin)
+        tab = admin.admin_tab
+        tab.section.set("Phát âm")
+        tab.refresh()
+        pump(admin)
+        tab.pronounce_word.set("TTS")
+        tab.pronounce_spoken.set("tê tê ét")
+        tab._add_pronunciation()
+        pump(admin)
+        assert [(e["word"], e["spoken"]) for e in admin_api.pronunciations()] == [("TTS", "tê tê ét")]
+        admin_api.delete_pronunciation(admin_api.pronunciations()[0]["id"])
+        assert admin_api.pronunciations() == []
+    finally:
+        admin.ui.close()
+
+
+def test_search_in_book_finds_sentences_and_the_reader_jumps_there(app, book) -> None:
+    from ui.dialogs import BookSearchDialog
+
+    picked: list[dict] = []
+    dialog = BookSearchDialog(app, app.ctx, book["book_id"], on_pick=picked.append)
+    dialog.entry.insert(0, "cau thu")  # no accents needed
+    dialog._search()
+    pump(app)
+    hits = app.ctx.api.search_in_book(book["book_id"], "cau thu")["hits"]
+    assert [h["sentence_index"] for h in hits] == [1, 2]  # "câu thứ hai", "câu thứ ba"
+    dialog._found({"query": "cau thu", "hits": hits, "has_more": False})
+    app.ctx.reader.jump(hits[0]["sentence_index"], autoplay=False)  # what picking a result does
+    assert app.ctx.reader.index == 1
+
+
+def test_goal_badges_reviews_and_collections_from_the_screens(app, book) -> None:
+    from ui.app import TAB_COLLECTIONS
+    from ui.dialogs import AddToCollectionDialog
+
+    api, book_id = app.ctx.api, book["book_id"]
+    goals = app.stats_tab.goals
+    goals.refresh()
+    pump(app)
+    assert [b["id"] for b in goals.data["badges"]][:2] == ["first", "streak3"] and goals.data["goal_minutes"] == 0
+    goals._chosen("30 phút/ngày")
+    pump(app)
+    assert api.goals()["goal_minutes"] == 30
+
+    app.open_book(book_id)
+    pump(app)
+    detail = app.book_detail_tab
+    detail._pick_star(4)
+    detail.comment_box.set("Rất hay")
+    detail._save_review()
+    pump(app)
+    assert api.reviews(book_id)["mine"] == {**api.reviews(book_id)["mine"], "rating": 4, "comment": "Rất hay"}
+    assert detail.review_data["average"] == 4.0 and api.get_book(book_id)["rating_count"] == 1
+
+    dialog = AddToCollectionDialog(app, app.ctx, {"id": book_id, "title": "Bài học"})
+    dialog.new_entry.set("Mùa hè")
+    dialog._create()
+    pump(app)
+    made = api.collections(book_id)[0]
+    assert (made["name"], made["has_book"], made["book_count"]) == ("Mùa hè", True, 1)
+    app.tabs.set(TAB_COLLECTIONS, notify=True)
+    pump(app)
+    view = app.collections_tab
+    view._open(made["id"])
+    pump(app)
+    assert [b["title"] for b in view.detail["books"]] == ["Bài học"]
+    view._take_out(view.detail["books"][0])
+    pump(app)
+    assert api.collection(made["id"])["books"] == []
+
+
+def test_admin_collections_and_audit_sections(fake_tk, admin_api, tmp_path) -> None:
+    from ui.app import App
+
+    text = tmp_path / "nhat_ky.txt"
+    text.write_text("Chương 1\n\nMột câu đầu tiên. Một câu nữa.", encoding="utf-8")
+    public = admin_api.ingest_book(text, title="Có nhật ký", author="Nam Cao", is_public=True)["book_id"]
+    admin = App(admin_api, FakeOutput(duration=0.02), admin_api.me())
+    try:
+        pump(admin)
+        tab = admin.admin_tab
+        for name in ("Bộ sưu tập", "Nhật ký"):
+            tab.section.set(name)
+            tab.refresh()
+            pump(admin)
+        made = admin_api.create_collection("Nổi bật tuần này")
+        assert made["is_public"] is True
+        admin_api.add_to_collection(made["id"], public)
+        assert [(e["action"], e["target"]) for e in admin_api.audit_log()][:2] == [
+            ("Thêm sách vào bộ sưu tập", "Nổi bật tuần này: Có nhật ký"), ("Tạo bộ sưu tập", "Nổi bật tuần này")]
+    finally:
+        admin.ui.close()

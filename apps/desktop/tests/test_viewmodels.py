@@ -132,3 +132,18 @@ def test_recommend_helpers() -> None:
     assert limits == sorted(limits)
     assert describe_filters(None, "Bất kỳ", None) == ""
     assert describe_filters("Hồi hộp", "≤ 30 phút", 30) == "Đang lọc: tâm trạng hồi hộp, ≤ 30 phút"
+
+
+def test_bell_badge_and_time_ago() -> None:
+    from datetime import UTC, datetime
+
+    from ui.viewmodels import badge_text, time_ago
+
+    now = datetime(2026, 12, 1, 12, 0, tzinfo=UTC)
+    assert [badge_text(n) for n in (0, 7, 250)] == ["", "7", "99+"]
+    assert time_ago("2026-12-01T11:59:40", now) == "vừa xong"
+    assert time_ago("2026-12-01T11:55:00", now) == "5 phút trước"
+    assert time_ago("2026-12-01T09:00:00", now) == "3 giờ trước"
+    assert time_ago("2026-11-29T12:00:00", now) == "2 ngày trước"
+    assert time_ago("2026-10-01T12:00:00", now) == "1/10/2026"
+    assert time_ago(None, now) == ""

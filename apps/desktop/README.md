@@ -47,5 +47,6 @@ cd apps/desktop && pytest -q     # logic, API client, view-model: không cần T
 
 ## Khác với mockup
 
+- Hộp thoại chọn file: trên Linux app mở hộp thoại của hệ điều hành qua `zenity` (cài sẵn với GNOME; `sudo apt install zenity` nếu thiếu), không có thì dùng hộp thoại của Tk. Windows và macOS dùng hộp thoại gốc sẵn.
 - Tốc độ đọc gửi lên backend (`speed=`) thay vì xử lý ở client, để giữ cao độ giọng; audio được cache theo từng mức tốc độ.
 - Mọi ô chọn bằng stub trong test; hộp thoại mới nên được xem bằng Tk thật khi thay đổi giao diện.

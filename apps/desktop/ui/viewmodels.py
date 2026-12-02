@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import unicodedata
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import Any
 
 # Shelf tabs, filters and sorting: the backend does the searching; these are only the labels shown for its values.
@@ -157,6 +157,11 @@ def describe_filters(mood_label: str | None, duration_label: str, duration_minut
     return f"Đang lọc: {', '.join(parts)}" if parts else ""
 
 
+def describe_chapter_row(chapter: dict[str, Any]) -> str:
+    """"12 câu · 340 từ" under a chapter title on the book detail page."""
+    return f"{format_number(chapter['sentence_count'])} câu · {format_number(chapter['word_count'])} từ"
+
+
 def usage_ratio(used: int, limit: int) -> float:
     """0..1 share of the daily character limit; 0 when unlimited."""
     return min(used / limit, 1.0) if limit > 0 else 0.0
@@ -226,3 +231,40 @@ def avatar_letter(user: dict[str, Any]) -> str:
     """First letter of the display name (or username) for the avatar circle."""
     source = str(user.get("full_name") or user.get("username") or "").strip()
     return next((c.upper() for c in source if c.isalnum()), "?")
+
+
+def badge_text(unread: int) -> str:
+    """The number on the bell: nothing at zero, "99+" for many."""
+    return "" if unread <= 0 else "99+" if unread > 99 else str(unread)
+
+
+def time_ago(value: str | None, now: datetime | None = None) -> str:
+    """"vừa xong", "5 phút trước", "3 giờ trước", "2 ngày trước", then the date. The server writes UTC."""
+    parsed = parse_iso(value)
+    if parsed is None:
+        return ""
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=UTC)
+    minutes = int(((now or datetime.now(UTC)) - parsed).total_seconds() // 60)
+    if minutes < 1:
+        return "vừa xong"
+    if minutes < 60:
+        return f"{minutes} phút trước"
+    if minutes < 60 * 24:
+        return f"{minutes // 60} giờ trước"
+    if minutes < 60 * 24 * 7:
+        return f"{minutes // (60 * 24)} ngày trước"
+    return f"{parsed.day}/{parsed.month}/{parsed.year}"
+
+
+def stars_text(value: float | None) -> str:
+    """★★★★☆ for an average of 3.6 (rounded), or "" when nobody rated."""
+    if value is None:
+        return ""
+    full = max(0, min(5, round(value)))
+    return "★" * full + "☆" * (5 - full)
+
+
+def can_edit_collection(collection: dict[str, Any], is_admin: bool) -> bool:
+    """A reader edits their own collections; an administrator edits the public ones."""
+    return bool(collection.get("is_mine")) or (bool(collection.get("is_public")) and is_admin)

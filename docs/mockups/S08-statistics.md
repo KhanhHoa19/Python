@@ -49,3 +49,6 @@ Mỗi phiên đọc lưu giọng đã dùng (cột `reading_sessions.voice`); đ
 - [ ] Cùng dữ liệu thì web và desktop hiển thị cùng con số.
 - [ ] Đổi khoảng thời gian cập nhật đủ 4 thẻ và 3 biểu đồ.
 - [ ] Trạng thái empty hiển thị đúng khi chưa có log.
+
+## Mục tiêu mỗi ngày, chuỗi ngày và huy hiệu
+Khung ở đầu trang: chọn **mục tiêu** (không đặt / 10 / 15 / 30 / 45 / 60 / 90 phút mỗi ngày), thanh tiến độ hôm nay, **chuỗi hiện tại** và **dài nhất** (ngày liên tiếp nghe ≥ 1 phút; hôm nay chưa nghe thì chuỗi chưa đứt), số cuốn đã nghe xong. **Huy hiệu** (tính từ dữ liệu, không lưu): Khởi đầu · Chuỗi 3/7/30 ngày · 10/50 giờ nghe · Cuốn đầu tiên · Mọt sách (5 cuốn). Đạt mục tiêu hôm nay thì chuông thông báo hiện 🏆 (một lần mỗi ngày). Ngày tính theo giờ UTC. `GET|PUT /api/goals`.

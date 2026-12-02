@@ -5,6 +5,10 @@ Một backend dùng chung cho **web** (React) và **desktop** (CustomTkinter); h
 
 ## Chức năng
 - **Tài khoản:** đăng ký / đăng nhập (JWT), vai trò `admin` và `user`. Sách, ghi chú, tiến độ, cài đặt là của riêng từng người; admin cũng không đọc được dữ liệu riêng của người khác.
+- **Chi tiết sách:** bấm một cuốn sách để mở trang có bìa, thể loại, tác giả, thông tin chung, mô tả tác phẩm (do admin/chủ sách nhập) và danh sách chương; nghe từ chương bất kỳ.
+- **Admin tập trung quản trị:** tài khoản admin chỉ có mục *Quản Trị* (thống kê toàn hệ thống bằng Pandas, xuất Excel/CSV; sách, thể loại, giọng, âm thanh nền, từ điển phát âm, người dùng, thông báo) và có thể *Nghe thử* sách từ đó; các màn của người nghe ẩn đi.
+- **Tìm trong sách · mục tiêu & huy hiệu · đánh giá sao · bộ sưu tập · nhật ký admin:** tìm câu chứa từ khóa (không cần dấu) rồi nghe từ đó; mục tiêu phút nghe mỗi ngày, chuỗi ngày và huy hiệu; đánh giá 1–5 sao kèm nhận xét (admin kiểm duyệt); bộ sưu tập riêng và bộ sưu tập nổi bật do admin tuyển chọn; nhật ký thao tác của admin.
+- **Theo dõi & chuông thông báo:** bấm *Theo dõi* một tác phẩm hoặc tác giả; chuông 🔔 góc trên bên phải hiện số đỏ và thả xuống danh sách tin mới: sách mới của tác giả hoặc thể loại yêu thích, chương mới, mô tả/ảnh bìa đổi, nhắc nghe tiếp sách bỏ dở, giọng đọc mới và thông báo của admin.
 - **Gợi ý:** tab *Gợi Ý* đề xuất sách hệ thống theo lịch sử nghe, thể loại yêu thích (hỏi chọn lần đầu, sửa được), thời lượng mong muốn và 6 tâm trạng (ánh xạ sang thể loại), kèm lý do từng gợi ý; kết hợp độ phổ biến khi đã có lịch sử.
 - **Thư viện:** Kệ sách (tab Đang nghe dở / Chưa nghe / Đã hoàn thành / Yêu thích), Khám phá (kho sách hệ thống), 15 tag chủ đề để lọc, tìm kiếm không phân biệt dấu, ảnh bìa (trang đầu PDF, tự tạo hoặc tải lên).
 - **Phòng Đọc:** nghe theo từng câu có tô sáng, mục lục chương (nhận cả "Phần/Chương", loại dòng mục lục), tốc độ 0,75–1,5x, hẹn giờ tắt có giảm dần âm lượng, chuyển giọng.
@@ -21,7 +25,7 @@ Một backend dùng chung cho **web** (React) và **desktop** (CustomTkinter); h
 | `backend/` | FastAPI + SQLAlchemy (MySQL, hoặc SQLite khi thử nghiệm), tests, Dockerfile |
 | `apps/web/` | Web React 18 + Vite + TypeScript (`npm test`, `npm run build`) |
 | `apps/desktop/` | Desktop CustomTkinter + pygame (xem [apps/desktop/README.md](apps/desktop/README.md)) |
-| `docs/mockups/` | **Hợp đồng giao diện** S01–S12 cho cả hai client ([README](docs/mockups/README.md)) |
+| `docs/mockups/` | **Hợp đồng giao diện** S01–S15 cho cả hai client ([README](docs/mockups/README.md)) |
 | `docs/conventions/` | Quy ước code, giao diện ([design.md](docs/conventions/design.md)), bảo mật backend |
 | `docs/benchmarks/` | Đo bộ đệm tải trước của trình phát |
 | `db/schema.sql` | Lược đồ MySQL hiện tại (14 bảng, nạp lặp lại an toàn); migration trong `backend/src/core/storage/migrations.py` vẫn là nguồn chính |
@@ -59,10 +63,11 @@ Giới hạn ký tự TTS mỗi ngày do admin đặt ở *Kết nối & Cài đ
 
 ## Kiểm thử và chất lượng
 ```bash
-cd backend && pytest -q && ruff check . && mypy src     # ~500 test, gồm kiểm toán quyền cho mọi endpoint
+cd backend && pytest -q && ruff check . && mypy src     # ~550 test, gồm kiểm toán quyền cho mọi endpoint
 cd apps/web && npm test && npm run build
 cd apps/desktop && pytest -q && ruff check .
 ```
+Cả ba lệnh trên cũng chạy tự động trên mỗi lần push và pull request bằng GitHub Actions ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)).
 Test không gọi TTS trả phí (dùng nhà cung cấp giả). Quy tắc bắt buộc nằm trong [CLAUDE.md](CLAUDE.md) và `docs/conventions/`.
 
 ## Bảo mật (tóm tắt)

@@ -30,7 +30,7 @@ Hệ thống nghe sách nói bằng giọng đọc AI, gồm **web** và **deskt
 - Lọc theo sách hoặc cảm xúc, nghe lại liên tục (playlist).
 
 ## Giọng đọc
-- **Kho Giọng Đọc:** giọng hệ thống và giọng clone của riêng bạn, nghe thử, đặt mặc định, đổi tên, xóa.
+- **Kho Giọng Đọc:** giọng hệ t hống và giọng clone của riêng bạn, nghe thử, đặt mặc định, đổi tên, xóa.
 - Clone giọng từ file mẫu, có xác nhận đồng thuận và giới hạn số giọng mỗi người.
 - Nhiều nhà cung cấp TTS: HeyGen, edge-tts, openai, mock (giả lập để thử).
 - Âm thanh được lưu bộ nhớ đệm, không tính phí lặp lại.

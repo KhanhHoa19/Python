@@ -36,7 +36,9 @@ ADMIN_ROUTES = [
     ("get", "/api/admin/books"), ("put", "/api/admin/books/1/public"), ("get", "/api/admin/categories"),
     ("post", "/api/admin/categories"), ("put", "/api/admin/categories/1"), ("delete", "/api/admin/categories/1"),
     ("get", "/api/admin/voices"), ("put", "/api/admin/voices/x/public"), ("put", "/api/admin/default-voice"),
-    ("get", "/api/admin/users"),
+    ("get", "/api/admin/users"), ("get", "/api/admin/stats"), ("get", "/api/admin/stats/export"),
+    ("get", "/api/admin/pronunciations"), ("post", "/api/admin/pronunciations"), ("delete", "/api/admin/pronunciations/1"),
+    ("get", "/api/admin/audit"),
 ]
 
 
@@ -130,7 +132,9 @@ def test_voice_rename_and_limits(people, test_engine: Engine) -> None:
 def test_user_list_shows_accounts_only(people, test_engine: Engine) -> None:
     alice_c, admin_c, alice, _ = people
     _book(test_engine, alice.id, "Sách riêng")
-    users = {u["username"]: u for u in admin_c.get("/api/admin/users").json()}
+    listing = admin_c.get("/api/admin/users").json()
+    users = {u["username"]: u for u in listing["users"]}
+    assert "admin" not in users and listing["admin_count"] == 1  # administrators are counted, not listed
     assert users["alice"]["book_count"] == 1 and users["alice"]["role"] == "user"
     assert "password_hash" not in users["alice"] and set(users["alice"]) == {
         "id", "username", "full_name", "role", "created_at", "book_count", "voice_count"}

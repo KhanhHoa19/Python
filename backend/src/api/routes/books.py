@@ -21,13 +21,19 @@ from src.api.schemas.book_schemas import (
     BookUpdateRequest,
     BookUploadSuccessResponse,
     CategoryResponse,
+    ChapterAddedResponse,
     ChapterResponse,
     FavoriteRequest,
+    FollowRequest,
     ProgressResponse,
+    SearchHit,
+    SearchResponse,
     ShelfCountsResponse,
     StatusRequest,
+    clean_description,
 )
 from src.core.audio.quotes import delete_quote_audio
+from src.core.audit import audit
 from src.core.auth.users import User
 from src.core.ingestion.covers import (
     MAX_COVER_UPLOAD_BYTES,
@@ -38,14 +44,21 @@ from src.core.ingestion.covers import (
     save_cover,
 )
 from src.core.ingestion.service import IngestionService
+from src.core.notifications import announce_book_update, announce_new_book, known_author
 from src.core.player.cache_manager import AudioCacheManager
+from src.core.recommend.engine import clamp_wpm, estimate_minutes
 from src.core.storage.db import get_db_engine
 from src.core.storage.repositories import (
     ShelfEntry,
     SqlBookRepository,
     SqlCategoryRepository,
+    SqlFollowRepository,
     SqlNoteRepository,
+    SqlNotificationRepository,
+    SqlRecommendRepository,
+    SqlReviewRepository,
     SqlShelfRepository,
+    author_key,
 )
 
 logger = logging.getLogger(__name__)
@@ -71,15 +84,17 @@ def _progress(progress: dict[str, Any] | None) -> ProgressResponse | None:
     return ProgressResponse(**{**progress, "last_read_at": _format_dt(last)})
 
 
-def _summary(entry: ShelfEntry, user: User, categories: dict[int, dict[str, Any]]) -> BookSummaryResponse:
+def _summary(entry: ShelfEntry, user: User, categories: dict[int, dict[str, Any]],
+             ratings: dict[int, tuple[float, int]] | None = None) -> BookSummaryResponse:
     b = entry.book
+    average, count = (ratings or {}).get(b.id or 0, (None, 0))
     category = categories.get(b.category_id) if b.category_id is not None else None
     return BookSummaryResponse(
         id=b.id or 0, title=b.title, author=b.author, total_chapters=b.total_chapters,
         total_sentences=b.total_sentences, total_words=b.total_words, created_at=_format_dt(b.created_at),
         is_public=b.is_public, is_mine=b.owner_id == user.id, on_shelf=entry.on_shelf,
         category=CategoryResponse(**category) if category else None,
-        cover_url=cover_url(b.cover_path), progress=_progress(entry.progress),
+        cover_url=cover_url(b.cover_path), progress=_progress(entry.progress), rating_average=average, rating_count=count,
     )
 
 
@@ -111,7 +126,8 @@ def list_books(
         limit=min(max(limit, 1), 500), offset=max(offset, 0),
     )
     categories = _categories(engine)
-    return [_summary(e, user, categories) for e in entries]
+    ratings = SqlReviewRepository(engine).summaries([e.book.id or 0 for e in entries])
+    return [_summary(e, user, categories, ratings) for e in entries]
 
 
 @router.get("/counts", response_model=ShelfCountsResponse)
@@ -137,13 +153,26 @@ def explore_books(
         limit=min(max(limit, 1), 500), offset=max(offset, 0),
     )
     categories = _categories(engine)
-    return [_summary(e, user, categories) for e in entries]
+    ratings = SqlReviewRepository(engine).summaries([e.book.id or 0 for e in entries])
+    return [_summary(e, user, categories, ratings) for e in entries]
 
 
 def _detail(book: Any, user: User) -> BookDetailResponse:
     mine = book.owner_id == user.id
-    category = _categories(get_db_engine()).get(book.category_id) if book.category_id is not None else None
+    engine = get_db_engine()
+    category = _categories(engine).get(book.category_id) if book.category_id is not None else None
+    progress = SqlShelfRepository(engine, user.id).progress_of(book.id)
+    words, seconds = SqlRecommendRepository(engine, user.id).listening_totals()
+    follows = SqlFollowRepository(engine, user.id)
+    average, count = SqlReviewRepository(engine).summaries([book.id]).get(book.id, (None, 0))
     return BookDetailResponse(
+        rating_average=average, rating_count=count,
+        following_book=follows.is_following("book", str(book.id)),
+        following_author=follows.is_following("author", author_key(book.author)),
+        description=SqlBookRepository(engine).get_description(book.id),
+        estimated_minutes=estimate_minutes(book.total_words, clamp_wpm(words, seconds)),
+        on_shelf=mine or progress is not None,
+        progress=_progress(progress),
         id=book.id or 0,
         title=book.title,
         author=book.author,
@@ -170,19 +199,68 @@ def get_book_detail(book_id: int, user: User = Depends(current_user)) -> BookDet
 def update_book(book_id: int, req: BookUpdateRequest, user: User = Depends(current_user)) -> BookDetailResponse:
     """Change a book's title (trimmed, 1-255 characters) and/or its category. Only the sent fields change."""
     engine = get_db_engine()
-    if req.title is None and req.author is None and "category_id" not in req.model_fields_set:
-        raise HTTPException(400, "Send a title, an author and/or a category_id.")
-    editable_book(engine, book_id, user)
+    if req.title is None and req.author is None and req.description is None and "category_id" not in req.model_fields_set:
+        raise HTTPException(400, "Send a title, an author, a description and/or a category_id.")
+    book = editable_book(engine, book_id, user)
     repo = SqlBookRepository(engine)
     if req.title is not None or req.author is not None:
         repo.update_text(book_id, req.title, req.author)
+    if req.description is not None:
+        before = repo.get_description(book_id)
+        repo.set_description(book_id, req.description)
+        if req.description and req.description != before:
+            announce_book_update(engine, book, "Mô tả mới", user.id)
+    audit(engine, user, "Sửa sách", book.title)
     if "category_id" in req.model_fields_set:
         if req.category_id is not None and SqlCategoryRepository(engine).get(req.category_id) is None:
             raise HTTPException(400, f"Unknown category {req.category_id}")
         repo.set_category(book_id, req.category_id)
-    book = repo.get_book(book_id)
-    assert book is not None
-    return _detail(book, user)
+    updated = repo.get_book(book_id)
+    assert updated is not None
+    return _detail(updated, user)
+
+
+@router.put("/{book_id}/follow", status_code=204)
+def set_follow(book_id: int, req: FollowRequest, user: User = Depends(current_user)) -> Response:
+    """Follow (or stop following) this book's new chapters, or this author's new books. Only public books can be followed."""
+    engine = get_db_engine()
+    book = visible_book(engine, book_id, user)
+    if not book.is_public:
+        raise HTTPException(400, "Only public books can be followed.")
+    if req.kind == "author" and not known_author(book.author):
+        raise HTTPException(400, "This book has no known author to follow.")
+    target = str(book.id) if req.kind == "book" else author_key(book.author)
+    SqlFollowRepository(engine, user.id).set(req.kind, target, req.following)
+    return Response(status_code=204)
+
+
+@router.post("/{book_id}/chapters", status_code=201, response_model=ChapterAddedResponse)
+def add_chapter(
+    book_id: int, file: UploadFile = File(...), title: str | None = Form(None), user: User = Depends(current_user),
+) -> ChapterAddedResponse:
+    """Append the text of a file to the book as a new chapter. Followers of a public book hear about it on their bell."""
+    engine = get_db_engine()
+    book = editable_book(engine, book_id, user)
+    suffix = Path((file.filename or "").lower()).suffix
+    if suffix not in _ALLOWED_UPLOADS:
+        raise HTTPException(400, "Unsupported file format. Only .txt, .md, .pdf and .docx files are supported.")
+    content = file.file.read(_MAX_UPLOAD_BYTES + 1)
+    if len(content) > _MAX_UPLOAD_BYTES:
+        raise HTTPException(400, "File exceeds 10 MB.")
+    with tempfile.NamedTemporaryFile(suffix=suffix, delete=False) as temp_file:
+        temp_file.write(content)
+        temp_path = temp_file.name
+    try:
+        chapter = IngestionService(book_repo=SqlBookRepository(engine)).append_chapter(book_id, temp_path, title)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    finally:
+        Path(temp_path).unlink(missing_ok=True)
+    audit(engine, user, "Thêm chương", f"{book.title}: {chapter.title}")
+    if book.is_public:
+        followers = [u for u in SqlFollowRepository.followers(engine, "book", str(book_id)) if u != user.id]
+        SqlNotificationRepository.publish(engine, followers, "new_chapter", f"Chương mới: {book.title}", chapter.title, book_id)
+    return ChapterAddedResponse(chapter_index=chapter.chapter_index, title=chapter.title, total_chapters=book.total_chapters + 1)
 
 
 @router.put("/{book_id}/cover", response_model=BookDetailResponse)
@@ -198,6 +276,8 @@ def replace_cover(book_id: int, file: UploadFile = File(...), user: User = Depen
     repo = SqlBookRepository(engine)
     repo.set_cover(book_id, name)
     delete_cover(book.cover_path)
+    announce_book_update(engine, book, "Ảnh bìa mới", user.id)
+    audit(engine, user, "Đổi ảnh bìa", book.title)
     updated = repo.get_book(book_id)
     assert updated is not None
     return _detail(updated, user)
@@ -253,6 +333,7 @@ def delete_book(book_id: int, user: User = Depends(current_user)) -> Response:
     for relative in quote_audio:
         delete_quote_audio(relative)
     AudioCacheManager().clear_book_cache(book_id)
+    audit(engine, user, "Xóa sách", book.title)
     return Response(status_code=204)
 
 
@@ -276,6 +357,28 @@ def get_book_sentences(book_id: int, user: User = Depends(current_user)) -> Book
             )
             for s in sentences
         ],
+    )
+
+
+@router.get("/{book_id}/search", response_model=SearchResponse)
+def search_in_book(book_id: int, q: str, limit: int = 30, user: User = Depends(current_user)) -> SearchResponse:
+    """The sentences of a book that contain `q` (accents and case ignored), in reading order, each with its chapter."""
+    engine = get_db_engine()
+    visible_book(engine, book_id, user)
+    query = " ".join(q.split())
+    if len(query) < 2:
+        raise HTTPException(400, "Type at least 2 characters.")
+    limit = min(max(limit, 1), 100)
+    repo = SqlBookRepository(engine)
+    found = repo.search_sentences(book_id, query, limit + 1)
+    chapters = repo.get_chapters(book_id)
+
+    def chapter_title(chapter_index: int) -> str:
+        return next((c.title for c in chapters if c.chapter_index == chapter_index), f"Chương {chapter_index}")
+
+    return SearchResponse(
+        query=query, has_more=len(found) > limit,
+        hits=[SearchHit(sentence_index=i, chapter_index=c, chapter_title=chapter_title(c), text=t) for i, c, t in found[:limit]],
     )
 
 
@@ -304,6 +407,7 @@ def ingest_book_file(
     author: str | None = Form(None),
     is_public: bool = Form(False),
     category_id: int | None = Form(None),
+    description: str | None = Form(None),
     cover: UploadFile | None = File(None),
     user: User = Depends(current_user),
 ) -> Any:
@@ -322,6 +426,10 @@ def ingest_book_file(
             400, "Unsupported file format. Only .txt, .md, .pdf and .docx files are supported."
         )
 
+    try:
+        description = clean_description(description)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
     title = title or Path(file.filename).stem.replace("_", " ").title()
     author = author or "Unknown"
 
@@ -338,6 +446,11 @@ def ingest_book_file(
             file_path=temp_path, title=title, author=author, owner_id=user.id, is_public=is_public,
             category_id=category_id, cover_image=cover.file.read(MAX_COVER_UPLOAD_BYTES + 1) if cover else None,
         )
+        if description and book.id:
+            SqlBookRepository(get_db_engine()).set_description(book.id, description)
+        if is_public and book.created_at is None:  # created_at is None only for a book just made, not a duplicate
+            announce_new_book(get_db_engine(), book, user.id)
+            audit(get_db_engine(), user, "Đăng sách hệ thống", book.title)
         return BookUploadSuccessResponse(
             book_id=book.id or 0,
             title=book.title,

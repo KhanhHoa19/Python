@@ -247,6 +247,38 @@ BOOKS: tuple[DemoBook, ...] = (
     DemoBook("Thói Quen Nhỏ Thay Đổi Lớn", "Vũ Bảo Anh", "ky-nang-song", 5, 10),
 )
 
+# What the "Mô tả tác phẩm" section of the detail page shows for each demo book (written by the administrator).
+DESCRIPTIONS: dict[str, str] = {
+    "Mùa Hoa Gạo Cuối Làng": "Sau mười năm xa quê, một người con trở về ngôi làng có cây gạo đầu ngõ.\n\nNhững buổi chiều chậm rãi bên bếp lửa và người mẹ già nhắc anh nhớ điều gì mới thật sự quan trọng.",
+    "Con Đường Về Nhà": "Một hành trình dài qua nhiều mùa, nhiều người và nhiều ngã rẽ để tìm lại chốn bình yên.\n\nTiểu thuyết nhẹ nhàng, hợp để nghe mỗi tối trước khi ngủ.",
+    "Vụ Án Chiếc Đồng Hồ Ngưng Chạy": "Chiếc đồng hồ dừng lại đúng mười một giờ mười lăm, và một căn phòng khóa kín chỉ có một chìa.\n\nThám tử Lâm lần theo từng chi tiết nhỏ để tìm ra sự thật.",
+    "Bóng Người Dưới Mưa": "Một đêm mưa, một bóng người đứng dưới cột đèn và một bức thư không đề tên.\n\nVụ án ngắn, nhiều bất ngờ cho người thích trinh thám.",
+    "Vì Sao Bầu Trời Có Màu Xanh": "Giải thích các hiện tượng quen thuộc quanh ta bằng ngôn ngữ giản dị, từ ánh sáng đến khí quyển.\n\nPhù hợp cho người tò mò muốn hiểu thế giới nhưng không có nhiều thời gian.",
+    "Hành Trình Của Một Giọt Nước": "Theo chân một giọt nước từ đại dương lên mây, xuống núi rồi quay về biển.\n\nBài giảng ngắn về vòng tuần hoàn của nước.",
+    "Chuyện Một Con Đường Cổ": "Con đường thương mại cổ xưa kể lại câu chuyện của những người đã đi qua nó.\n\nMột lát cắt lịch sử dễ nghe, giàu hình ảnh.",
+    "Mười Phút Mỗi Sáng": "Những thói quen nhỏ có thể làm thay đổi cả ngày của bạn.\n\nMỗi chương là một việc đơn giản có thể bắt đầu ngay hôm nay.",
+    "Học Cách Nói Không": "Từ chối lịch sự mà không làm tổn thương ai: bạn sẽ học cách đặt ranh giới cho thời gian và sức lực của mình.",
+    "Khi Ta Lo Lắng": "Lo lắng là phản ứng tự nhiên của cơ thể. Sách giúp bạn gọi tên cảm xúc, thở chậm lại và nhìn mọi chuyện bình tĩnh hơn.",
+    "Người Đi Tìm Chiếc Bóng": "Những câu hỏi lớn về hạnh phúc, thời gian và sự lựa chọn, kể qua hành trình của một người đi tìm chiếc bóng của mình.",
+    "Trí Tuệ Nhân Tạo Cho Mọi Nhà": "Trí tuệ nhân tạo hoạt động ra sao, học từ đâu và có thể giúp gì cho đời sống hằng ngày.\n\nDành cho người mới, không cần biết lập trình.",
+    "Internet Hoạt Động Thế Nào": "Từ khi bạn mở một trang web đến lúc nó hiện ra, dữ liệu đã đi qua những đâu? Giải thích ngắn gọn, dễ hình dung.",
+    "Tiền Không Biết Nói": "Cách ta tiêu tiền nói lên điều ta coi trọng. Làm quen với tiết kiệm, lãi kép và ngân sách cá nhân.",
+    "Thư Gửi Mùa Thu": "Những lá thư viết tay từ một mùa thu xa, và tình yêu đi qua bằng những điều rất nhỏ.",
+    "Hai Chiếc Ô Một Chiều Mưa": "Hai người xa lạ, một chiều mưa, một chiếc ô nhỏ và câu chuyện dài.",
+    "Căn Phòng Cuối Hành Lang": "Tầng ba luôn tối hơn bình thường, và căn phòng cuối hành lang không nên được mở ra vào ban đêm.",
+    "Hòn Đảo Không Có Trên Bản Đồ": "Một con thuyền nhỏ, một tấm bản đồ thiếu một mảnh và hòn đảo chưa ai từng ghi lại.\n\nCuộc phiêu lưu dài với nhiều thử thách và kho báu bất ngờ.",
+    "Chú Thỏ Tìm Mặt Trăng": "Chú thỏ trắng muốn chạm vào mặt trăng và những người bạn đã giúp chú tìm ra câu trả lời. Truyện thiếu nhi ngắn, nhẹ nhàng.",
+    "Bạn Mèo Lười Biếng": "Mèo con chỉ thích ngủ, cho đến một hôm cả khu vườn cần đến cậu. Truyện ngắn cho bé.",
+    "Ba Câu Chuyện Nhỏ": "Một chiếc ghế trống, một chiếc ô để quên và một lá thư gửi nhầm: ba câu chuyện nhỏ về những điều tình cờ.",
+    "Mật Mã Trong Phòng Kín": "Một bí ẩn lồng trong bí ẩn: thông điệp được giấu trong chính căn phòng bị khóa. Truyện trinh thám nhiều tầng.",
+    "Tiếng Thì Thầm Trong Giếng Cũ": "Ai đó vẫn gọi tên bạn từ đáy giếng cũ mỗi đêm. Truyện kinh dị chậm rãi, hợp nghe lúc trời tối.",
+    "Kho Báu Dưới Đáy Hồ": "Truyền thuyết kể rằng đáy hồ giấu một kho báu. Nhóm bạn quyết định tự mình kiểm chứng.",
+    "Vũ Trụ Trong Lòng Bàn Tay": "Từ trọng lực đến ngôi sao: đưa vũ trụ lại gần bạn bằng những ví dụ quen thuộc.",
+    "Lập Trình Từ Con Số Không": "Làm quen với lập trình mà không cần kiến thức nền: biến, vòng lặp và hàm bằng những ví dụ nhỏ.",
+    "Đầu Tư Cho Người Mới Bắt Đầu": "Hiểu rủi ro, đa dạng hóa và đầu tư dài hạn trước khi bỏ đồng tiền đầu tiên.",
+    "Thói Quen Nhỏ Thay Đổi Lớn": "Cách xây thói quen bền vững bằng những bước nhỏ, không cần dựa vào ý chí mạnh.",
+}
+
 # Reading history to give the two demo accounts different tastes: (title, status, completion %, minutes, favourite)
 HISTORY: dict[str, list[tuple[str, str, float, int, bool]]] = {
     "khanhhoa36": [  # likes suspense

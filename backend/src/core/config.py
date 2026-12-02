@@ -38,6 +38,17 @@ class Settings(BaseModel):
         default_factory=lambda: os.getenv("OPENAI_API_KEY") or None
     )
 
+    # ElevenLabs (used when TTS_PROVIDER=elevenlabs)
+    elevenlabs_api_key: str | None = Field(default_factory=lambda: os.getenv("ELEVENLABS_API_KEY") or None)
+    elevenlabs_model: str = Field(default_factory=lambda: os.getenv("ELEVENLABS_MODEL", "eleven_turbo_v2_5"))
+    elevenlabs_language: str = Field(default_factory=lambda: os.getenv("ELEVENLABS_LANGUAGE", "vi"))
+    elevenlabs_default_voice: str = Field(default_factory=lambda: os.getenv("ELEVENLABS_DEFAULT_VOICE", "EXAVITQu4vr4xnSDxMaL"))
+    # "id:Name:gender,..." used when the key may not list voices. These four work on the free plan.
+    elevenlabs_voices: str = Field(default_factory=lambda: os.getenv(
+        "ELEVENLABS_VOICES",
+        "EXAVITQu4vr4xnSDxMaL:Sarah:female,Xb7hH8MSUJpSbSDYk0k2:Alice:female,"
+        "JBFqnCBsd6RMkjVDRZzb:George:male,onwK4e9ZLuTAKqWW03F9:Daniel:male"))
+
     # HeyGen Voice (used when TTS_PROVIDER=heygen)
     heygen_api_key: str | None = Field(default_factory=lambda: os.getenv("HEYGEN_API_KEY") or None)
     heygen_model: str = Field(default_factory=lambda: os.getenv("HEYGEN_MODEL", "heygen-voice-1"))
@@ -92,6 +103,8 @@ class Settings(BaseModel):
         """Default voice of the active provider (a HeyGen voice id is not an Edge/OpenAI voice name)."""
         if self.tts_provider.lower() == "heygen" and self.heygen_default_voice:
             return self.heygen_default_voice
+        if self.tts_provider.lower() == "elevenlabs":
+            return self.elevenlabs_default_voice
         return self.tts_default_voice
 
     def get_database_url(self) -> str:

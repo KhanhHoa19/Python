@@ -11,6 +11,7 @@ from src.core.player.cache_manager import AudioCacheManager, voice_provider_hint
 from src.core.storage.repositories import SqlSettingsRepository
 from src.core.tts.base import TTSProvider
 from src.core.tts.factory import TTSFactory
+from src.core.tts.lexicon import apply_lexicon, entries
 from src.core.tts.speech_text import prepare_speech_text
 
 logger = logging.getLogger(__name__)
@@ -23,6 +24,12 @@ class QuotaExceededError(Exception):
 def active_provider(voice: str | None = None) -> TTSProvider:
     """The TTS provider selected in the configuration (one place, so callers and tests agree)."""
     return TTSFactory.create_provider(voice=voice)
+
+
+def _as_spoken(text: str, engine: Engine | None = None) -> str:
+    """The text as the voice should hear it: the administrators' lexicon first, then ALL-CAPS words in normal case.
+    It also keys the cache by what is spoken, so changing the lexicon makes new audio."""
+    return prepare_speech_text(apply_lexicon(text, entries(engine)))
 
 
 def find_cached_audio(
@@ -65,7 +72,7 @@ def get_or_create_audio(
         QuotaExceededError: if synthesizing would exceed the configured daily character limit.
         TTSProviderError: if the provider fails.
     """
-    text = prepare_speech_text(text)  # the voice must not spell ALL-CAPS words; also keys the cache by what is spoken
+    text = _as_spoken(text, engine)
     cache = AudioCacheManager()
     tts = provider or active_provider(voice)
     cached = find_cached_audio(cache, cache_scope, text, voice, speed, tts)
@@ -91,4 +98,4 @@ def is_cached(
 ) -> bool:
     """True if audio for this text/voice/speed from the active provider is already cached."""
     tts = provider or active_provider(voice)
-    return find_cached_audio(AudioCacheManager(), cache_scope, prepare_speech_text(text), voice, speed, tts) is not None
+    return find_cached_audio(AudioCacheManager(), cache_scope, _as_spoken(text), voice, speed, tts) is not None

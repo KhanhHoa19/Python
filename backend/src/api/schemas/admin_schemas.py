@@ -24,6 +24,47 @@ class AdminBookResponse(BaseModel):
     shelf_count: int = 0  # how many readers keep it on their shelf
 
 
+class AnnouncementRequest(BaseModel):
+    title: str = Field(min_length=1, max_length=100)
+    body: str = Field(default="", max_length=400)
+
+    @field_validator("title", "body")
+    @classmethod
+    def _trim(cls, value: str) -> str:
+        return " ".join(value.split())
+
+
+class AnnouncementResponse(BaseModel):
+    sent: int  # accounts that got it
+
+
+class PronunciationRequest(BaseModel):
+    word: str = Field(min_length=1, max_length=64)
+    spoken: str = Field(min_length=1, max_length=128)
+
+    @field_validator("word", "spoken")
+    @classmethod
+    def _trim(cls, value: str) -> str:
+        value = " ".join(value.split())
+        if not value:
+            raise ValueError("must not be blank")
+        return value
+
+
+class PronunciationResponse(BaseModel):
+    id: int
+    word: str
+    spoken: str
+
+
+class AuditEntry(BaseModel):
+    id: int
+    admin_name: str
+    action: str
+    target: str
+    created_at: str | None = None
+
+
 class PublicRequest(BaseModel):
     is_public: bool
 
@@ -65,6 +106,11 @@ class AdminVoicesResponse(BaseModel):
 
 class DefaultVoiceRequest(BaseModel):
     voice_id: str = Field(min_length=1, max_length=255)
+
+
+class AdminUsersResponse(BaseModel):
+    users: list[AdminUserResponse]  # members only: administrators are not listed
+    admin_count: int
 
 
 class AdminUserResponse(BaseModel):

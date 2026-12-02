@@ -47,6 +47,10 @@ class TTSFactory:
             from src.core.tts.heygen_adapter import HeyGenProvider
             return HeyGenProvider(default_voice=voice or cfg.heygen_default_voice)
 
+        if name in ("elevenlabs", "eleven", "11labs"):
+            from src.core.tts.elevenlabs_adapter import ElevenLabsProvider
+            return ElevenLabsProvider(default_voice=voice or cfg.elevenlabs_default_voice)
+
         if name in ("edge", "edge-tts", "edgetts"):
             from src.core.tts.edge_tts_adapter import EdgeTTSProvider
             return EdgeTTSProvider(default_voice=default_voice)

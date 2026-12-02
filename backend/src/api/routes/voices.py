@@ -56,6 +56,7 @@ def list_voices(user: User = Depends(current_user)) -> VoiceListResponse:
             consent_at=v["consent_at"], is_public=v["is_public"], is_mine=v["owner_id"] == user.id,
         )
         for v in SqlVoiceRepository(get_db_engine()).list_voices(user.id)
+        if v["provider"] == provider.provider_name  # a clone made at another provider cannot speak here
     ]
     # Providers such as HeyGen also list EVERY voice cloned in the shared account: keep only the app's own
     # entries for what this user may use, and hide the clones that belong to other people.

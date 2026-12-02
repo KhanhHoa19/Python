@@ -1,11 +1,12 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { ListTree, NotebookPen, Star } from 'lucide-react';
+import { ListTree, NotebookPen, Search, Star } from 'lucide-react';
 import { fetchBookChapters, fetchBookSentences } from '../api/booksApi.ts';
 import { fetchBookmark } from '../api/playerApi.ts';
 import { BookPickerDialog } from '../components/Dialogs/BookPickerDialog.tsx';
 import { createNote, updateNote } from '../api/notesApi.ts';
 import { EmotionChips } from '../components/common/EmotionChips.tsx';
 import { NoteDialog } from '../components/Dialogs/NoteDialog.tsx';
+import { BookSearchDialog } from '../components/Dialogs/BookSearchDialog.tsx';
 import { ChapterListDialog } from '../components/Dialogs/ChapterListDialog.tsx';
 import { listAmbient } from '../api/ambientApi.ts';
 import { updateSettings } from '../api/settingsApi.ts';
@@ -120,6 +121,7 @@ const ReaderBody: React.FC<ReaderBodyProps> = ({ bookId, title, sentences, chapt
   const [ambientOpen, setAmbientOpen] = useState(false);
   const ambientTracks = useAsyncData(listAmbient, [ambientOpen]);
   const [tocOpen, setTocOpen] = useState(false);
+  const [searchOpen, setSearchOpen] = useState(false);
   const [savedQuote, setSavedQuote] = useState<Note | null>(null);
   const [noteSelection, setNoteSelection] = useState<SentenceSelection | null>(null);
 
@@ -220,6 +222,7 @@ const ReaderBody: React.FC<ReaderBodyProps> = ({ bookId, title, sentences, chapt
           <h1 className="book-title">{title}</h1>
         </div>
         <div className="reader-tools">
+          <button className="btn-secondary" onClick={() => setSearchOpen(true)} disabled={sentences.length === 0}><Search size={16} /> Tìm trong sách</button>
           {chapters.length > 1 && (
             <button className="btn-secondary" onClick={() => setTocOpen(true)}><ListTree size={16} /> Mục lục</button>
           )}
@@ -307,6 +310,7 @@ const ReaderBody: React.FC<ReaderBodyProps> = ({ bookId, title, sentences, chapt
           onClose={() => setTocOpen(false)}
         />
       )}
+      {searchOpen && <BookSearchDialog bookId={bookId} onPick={(hit) => player.playFrom(hit.sentence_index)} onClose={() => setSearchOpen(false)} />}
       {ambientOpen && <AmbientDialog tracks={ambientTracks.data ?? []} onClose={() => setAmbientOpen(false)} />}
       {sleepOpen && <SleepTimerDialog current={player.sleep} onSelect={player.setSleep} onClose={() => setSleepOpen(false)} />}
       {noteSelection && (

@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { Globe, Lock, Pencil, Plus, Trash2 } from 'lucide-react';
+import { Eye, Globe, Lock, Pencil, Plus, Trash2 } from 'lucide-react';
 import { listSystemBooks, setBookPublic } from '../../api/adminApi.ts';
 import { deleteBook } from '../../api/booksApi.ts';
 import { useApp } from '../../context/AppContext.tsx';
@@ -21,7 +21,7 @@ const asBook = (b: AdminBook): Book => ({
 
 /** Quản trị › Sách hệ thống: add, edit, delete, publish and unpublish the books shared with everyone. */
 export const SystemBooksPanel: React.FC<{ active: boolean }> = ({ active }) => {
-  const { toast, showError } = useApp();
+  const { toast, showError, openBook } = useApp();
   const books = useAsyncData(listSystemBooks, [], active);
   const [pending, setPending] = useState<AdminBook | null>(null);
   const [adding, setAdding] = useState(false);
@@ -81,6 +81,7 @@ export const SystemBooksPanel: React.FC<{ active: boolean }> = ({ active }) => {
                 ) : (
                   <button className="btn-primary small" disabled={!book.is_mine} onClick={() => change(book, true)}>Công khai</button>
                 )}
+                <button className="btn-secondary small" aria-label={`Chi tiết và nghe thử ${book.title}`} onClick={() => openBook(book.id)}><Eye size={14} /> Chi tiết</button>
                 <button className="btn-ghost small" aria-label={`Sửa sách ${book.title}`} onClick={() => setEditing(book)}><Pencil size={14} /></button>
                 <button className="btn-danger small" aria-label={`Xóa sách ${book.title}`} onClick={() => setToDelete(book)}><Trash2 size={14} /></button>
               </span>

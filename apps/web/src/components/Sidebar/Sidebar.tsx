@@ -1,5 +1,5 @@
 import React from 'react';
-import { BarChart2, BookOpen, Compass, Headphones, LogOut, Mic2, Monitor, Moon, Quote, Settings, ShieldCheck, Sparkles, Sun } from 'lucide-react';
+import { BarChart2, BookOpen, Compass, Headphones, Layers, LogOut, Mic2, Monitor, Moon, Quote, Settings, ShieldCheck, Sparkles, Sun } from 'lucide-react';
 import { TabId } from '../../context/AppContext.tsx';
 import { ThemePreference } from '../../hooks/useTheme.ts';
 import { avatarLetter } from '../../lib/session.ts';
@@ -20,6 +20,7 @@ const TABS: { id: TabId; label: string; icon: React.ReactNode }[] = [
   { id: 'explore', label: 'Khám Phá', icon: <Compass size={19} /> },
   { id: 'recommend', label: 'Gợi Ý', icon: <Sparkles size={19} /> },
   { id: 'library', label: 'Kệ Sách Của Tôi', icon: <BookOpen size={19} /> },
+  { id: 'collections', label: 'Bộ Sưu Tập', icon: <Layers size={19} /> },
   { id: 'quotes', label: 'Trích Dẫn Yêu Thích', icon: <Quote size={19} /> },
   { id: 'stats', label: 'Thống Kê', icon: <BarChart2 size={19} /> },
   { id: 'voices', label: 'Kho Giọng Đọc', icon: <Mic2 size={19} /> },
@@ -33,7 +34,7 @@ const THEME_LABEL: Record<ThemePreference, { text: string; short: string; icon: 
   dark: { text: 'Giao diện: tối', short: 'Tối', icon: <Moon size={19} /> },
 };
 
-/** Left navigation (bottom bar on narrow screens). New screens are added to TABS. */
+/** Left navigation (bottom bar on narrow screens). New screens are added to TABS. An admin only has Quản Trị: the listener screens are for members. */
 export const Sidebar: React.FC<SidebarProps> = ({ current, user, onLogout, theme, onSelect, onSettings, onToggleTheme }) => (
   <aside className="sidebar">
     <div className="brand">
@@ -50,7 +51,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ current, user, onLogout, theme
     </div>
 
     <nav className="nav-list" aria-label="Điều hướng chính">
-      {(user.role === 'admin' ? [...TABS, ADMIN_TAB] : TABS).map((tab) => (
+      {(user.role === 'admin' ? [ADMIN_TAB] : TABS).map((tab) => (
         <button key={tab.id} className={`nav-item ${current === tab.id ? 'active' : ''}`} aria-current={current === tab.id ? 'page' : undefined} onClick={() => onSelect(tab.id)}>
           {tab.icon}
           <span>{tab.label}</span>

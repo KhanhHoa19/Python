@@ -19,7 +19,7 @@ interface ExplorePageProps {
 
 /** S10 – Khám phá: the public catalogue (system books). */
 export const ExplorePage: React.FC<ExplorePageProps> = ({ active, library }) => {
-  const { user, category, categories, setCategory, openInReader, toast, showError } = useApp();
+  const { user, category, categories, setCategory, openBook, toast, showError } = useApp();
   const [query, setQuery] = useState('');
   const [sort, setSort] = useState<'newest' | 'title'>('newest');
   const [busyId, setBusyId] = useState<number | null>(null);
@@ -28,12 +28,11 @@ export const ExplorePage: React.FC<ExplorePageProps> = ({ active, library }) => 
   const catalogue = useAsyncData(() => exploreBooks({ q: debounced, category, sort }), [debounced, category, sort, library.version], active);
   const books = catalogue.data ?? [];
 
-  const add = async (book: BookWithProgress, listen = false) => {
+  const add = async (book: BookWithProgress) => {
     setBusyId(book.id);
     try {
       if (!book.on_shelf) await addToShelf(book.id);
-      if (listen) openInReader(book.id, book.title);
-      else toast(`Đã thêm "${book.title}" vào kệ.`);
+      toast(`Đã thêm "${book.title}" vào kệ.`);
     } catch (err) {
       showError(err instanceof Error ? err.message : 'Không thêm được vào kệ.');
     }
@@ -71,7 +70,7 @@ export const ExplorePage: React.FC<ExplorePageProps> = ({ active, library }) => 
       {books.length > 0 && (
         <div className="books-grid">
           {books.map((book) => (
-            <ExploreCard key={book.id} book={book} busy={busyId === book.id} onAdd={() => void add(book)} onListen={() => void add(book, true)} />
+            <ExploreCard key={book.id} book={book} busy={busyId === book.id} onAdd={() => void add(book)} onOpen={() => openBook(book.id)} />
           ))}
         </div>
       )}

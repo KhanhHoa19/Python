@@ -50,8 +50,13 @@ export async function setReadStatus(bookId: number, status: 'completed' | 'unrea
 }
 
 /** Only the fields that are present change; `category_id: null` clears the category. */
-export async function updateBook(bookId: number, changes: { title?: string; author?: string; category_id?: number | null }): Promise<Book> {
+export async function updateBook(bookId: number, changes: { title?: string; author?: string; description?: string; category_id?: number | null }): Promise<Book> {
   return apiPatch<Book>(`/books/${bookId}`, changes);
+}
+
+/** One book with its description, listening time and this reader's shelf state and progress. */
+export async function fetchBookDetail(bookId: number): Promise<Book> {
+  return apiGet<Book>(`/books/${bookId}`);
 }
 
 export async function renameBook(bookId: number, title: string): Promise<Book> {
@@ -72,6 +77,7 @@ export interface UploadOptions {
   title?: string;
   author?: string;
   categoryId?: number | null;
+  description?: string;
   cover?: File | null;
   /** Administrators only: a system book everyone can find in "Khám phá". */
   isPublic?: boolean;
@@ -83,6 +89,7 @@ export async function uploadBookFile(file: File, options: UploadOptions = {}): P
   if (options.title) formData.append('title', options.title);
   if (options.author) formData.append('author', options.author);
   if (options.categoryId != null) formData.append('category_id', String(options.categoryId));
+  if (options.description) formData.append('description', options.description);
   if (options.cover) formData.append('cover', options.cover);
   if (options.isPublic) formData.append('is_public', 'true');
   return apiUpload<BookUploadResponse>('/books/ingest', formData);
@@ -96,4 +103,17 @@ export async function fetchBookSentences(bookId: number): Promise<BookSentence[]
 export async function fetchBookChapters(bookId: number): Promise<Chapter[]> {
   const data = await apiGet<{ chapters: Chapter[] }>(`/books/${bookId}/chapters`);
   return data.chapters;
+}
+
+/** Follow (or stop following) a public book's new chapters, or its author's new books. */
+export async function setFollow(bookId: number, kind: 'book' | 'author', following: boolean): Promise<void> {
+  await apiPut(`/books/${bookId}/follow`, { kind, following });
+}
+
+/** Append the text of a file to the book as a new chapter (followers hear about it on their bell). */
+export async function addChapter(bookId: number, file: File, title?: string): Promise<{ chapter_index: number; title: string; total_chapters: number }> {
+  const formData = new FormData();
+  formData.append('file', file);
+  if (title) formData.append('title', title);
+  return apiUpload(`/books/${bookId}/chapters`, formData);
 }

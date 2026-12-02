@@ -19,7 +19,7 @@ interface RecommendPageProps {
 
 /** S12 – Gợi Ý: books suggested for this reader, with the reasons; filter by mood and length. */
 export const RecommendPage: React.FC<RecommendPageProps> = ({ active, library }) => {
-  const { categories, openInReader, toast, showError } = useApp();
+  const { categories, openBook, toast, showError } = useApp();
   const [mood, setMood] = useState<string | null>(null);
   const [durationIndex, setDurationIndex] = useState(0);
   const [editing, setEditing] = useState(false);
@@ -50,12 +50,11 @@ export const RecommendPage: React.FC<RecommendPageProps> = ({ active, library })
     }
   };
 
-  const add = async (book: RecommendedBook, listen = false) => {
+  const add = async (book: RecommendedBook) => {
     setBusyId(book.id);
     try {
       await addToShelf(book.id);
-      if (listen) openInReader(book.id, book.title);
-      else toast(`Đã thêm "${book.title}" vào kệ.`);
+      toast(`Đã thêm "${book.title}" vào kệ.`);
     } catch (err) {
       showError(err instanceof Error ? err.message : 'Không thêm được vào kệ.');
     }
@@ -128,7 +127,7 @@ export const RecommendPage: React.FC<RecommendPageProps> = ({ active, library })
           ) : (
             <div className="books-grid">
               {data.items.map((book) => (
-                <ExploreCard key={book.id} book={book} busy={busyId === book.id} reasons={book.reasons} minutes={book.estimated_minutes} onAdd={() => void add(book)} onListen={() => void add(book, true)} />
+                <ExploreCard key={book.id} book={book} busy={busyId === book.id} reasons={book.reasons} minutes={book.estimated_minutes} onAdd={() => void add(book)} onOpen={() => openBook(book.id)} />
               ))}
             </div>
           )}

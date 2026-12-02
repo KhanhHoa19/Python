@@ -5,7 +5,7 @@ import { ResolvedTheme } from '../hooks/useTheme.ts';
 import { AppSettings } from '../types/settings.ts';
 import { Voice, VoiceList } from '../types/voice.ts';
 
-export type TabId = 'reader' | 'explore' | 'recommend' | 'library' | 'quotes' | 'stats' | 'voices' | 'admin';
+export type TabId = 'reader' | 'explore' | 'recommend' | 'book' | 'library' | 'quotes' | 'stats' | 'voices' | 'collections' | 'admin';
 
 export interface ReaderTarget {
   bookId: number;
@@ -37,6 +37,10 @@ export interface AppContextValue {
   toast: (message: string) => void;
   showError: (message: string) => void;
   openInReader: (bookId: number, title: string, startIndex?: number) => void;
+  /** Open the book's detail page (cover, information, description, chapters): where "Nghe" starts from. */
+  openBook: (bookId: number) => void;
+  /** The screen the detail page was opened from (its "Quay lại" goes there). */
+  detailBack: TabId;
   goTo: (tab: TabId) => void;
   /** Open Trích dẫn yêu thích, optionally limited to one book. */
   openQuotes: (bookId?: number) => void;

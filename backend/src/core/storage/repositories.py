@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import logging
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
@@ -173,6 +174,59 @@ class SqlBookRepository:
             )
             return True
 
+    def get_description(self, book_id: int) -> str:
+        with self.engine.connect() as conn:
+            return str(conn.execute(text("SELECT description FROM books WHERE id = :id"), {"id": book_id}).scalar() or "")
+
+    def set_description(self, book_id: int, description: str) -> None:
+        """The text shown under the cover on the book detail page ("" clears it)."""
+        with self.engine.begin() as conn:
+            conn.execute(text("UPDATE books SET description = :d WHERE id = :id"), {"d": description or None, "id": book_id})
+
+    def append_chapter(self, book_id: int, title: str, sentences: list[str]) -> Chapter:
+        """Add one chapter after the last one: its sentences continue the numbering and the book's totals follow."""
+        last = self.get_chapters(book_id)[-1:]  # also rebuilds the chapter rows of a legacy book
+        index = last[0].chapter_index + 1 if last else 1
+        first = last[0].end_sentence_index + 1 if last else 0
+        words = [len(s.split()) for s in sentences]
+        with self.engine.begin() as conn:
+            conn.execute(
+                text("""
+                    INSERT INTO book_sentences (book_id, chapter_index, sentence_index, text_content, word_count, content_hash)
+                    VALUES (:book_id, :chapter_index, :sentence_index, :text_content, :word_count, :content_hash)
+                """),
+                [{"book_id": book_id, "chapter_index": index, "sentence_index": first + i, "text_content": t,
+                  "word_count": w, "content_hash": hashlib.sha256(t.encode("utf-8")).hexdigest()}
+                 for i, (t, w) in enumerate(zip(sentences, words, strict=True))],
+            )
+            chapter = Chapter(index, (title.strip() or f"Chương {index}")[:255], first, first + len(sentences) - 1, sum(words))
+            conn.execute(text(_INSERT_CHAPTER), {"book_id": book_id, "chapter_index": index, "title": chapter.title,
+                                                  "start": first, "end": chapter.end_sentence_index})
+            conn.execute(
+                text("""UPDATE books SET total_chapters = total_chapters + 1, total_sentences = total_sentences + :n,
+                        total_words = total_words + :w, updated_at = :now WHERE id = :id"""),
+                {"n": len(sentences), "w": chapter.word_count, "id": book_id, "now": datetime.now(UTC).strftime("%Y-%m-%d %H:%M:%S")},
+            )
+        return chapter
+
+    def search_sentences(self, book_id: int, query: str, limit: int = 50) -> list[tuple[int, int, str]]:
+        """(sentence_index, chapter_index, text) of the first `limit` sentences containing `query` (accents and case ignored)."""
+        needle = normalize_search(query)
+        if not needle:
+            return []
+        with self.engine.connect() as conn:
+            rows = conn.execute(
+                text("SELECT sentence_index, chapter_index, text_content FROM book_sentences WHERE book_id = :id ORDER BY sentence_index"),
+                {"id": book_id},
+            )
+            found: list[tuple[int, int, str]] = []
+            for index, chapter, content in rows:  # streamed: a long book is never held twice
+                if needle in normalize_search(content):
+                    found.append((int(index), int(chapter), content))
+                    if len(found) >= limit:
+                        break
+        return found
+
     def update_text(self, book_id: int, title: str | None = None, author: str | None = None) -> bool:
         """Change a book's title and/or author (the search text follows). False if the book does not exist."""
         with self.engine.begin() as conn:
@@ -206,6 +260,10 @@ class SqlBookRepository:
             conn.execute(text("DELETE FROM network_metrics WHERE session_id IN (SELECT id FROM reading_sessions WHERE book_id = :id)"), params)
             for table in ("reading_sessions", "bookmarks", "user_book_progress", "audio_notes", "document_chapters", "book_sentences"):
                 conn.execute(text(f"DELETE FROM {table} WHERE book_id = :id"), params)  # noqa: S608
+            conn.execute(text("DELETE FROM notifications WHERE book_id = :id"), params)
+            conn.execute(text("DELETE FROM book_reviews WHERE book_id = :id"), params)
+            conn.execute(text("DELETE FROM collection_books WHERE book_id = :id"), params)
+            conn.execute(text("DELETE FROM follows WHERE kind = 'book' AND target = :id"), {"id": str(book_id)})
             conn.execute(text("DELETE FROM books WHERE id = :id"), params)
             return True
 
@@ -952,6 +1010,14 @@ class SqlShelfRepository:
             "last_read_at": row[offset + 5], "voice": row[offset + 6],
         }
 
+    def progress_of(self, book_id: int) -> dict[str, Any] | None:
+        """This reader's progress in one book (None if they never opened or shelved it)."""
+        with self.engine.connect() as conn:
+            row = conn.execute(
+                text(f"SELECT {self._PROGRESS} FROM user_book_progress p WHERE p.user_id = :u AND p.book_id = :b"),  # noqa: S608
+                {"u": self.user_id, "b": book_id}).fetchone()
+        return self._progress(row, 0) if row else None
+
     def _where(self, query: str, category_id: int | None, source: str, params: dict[str, Any], *, shelf: bool) -> str:
         clauses = ["(b.owner_id = :me OR (b.is_public = 1 AND p.user_id IS NOT NULL))" if shelf else "b.is_public = 1"]
         params["me"] = self.user_id
@@ -1067,3 +1133,323 @@ class SqlShelfRepository:
                  "p": 100.0 if finished else 0.0, "u": self.user_id, "b": book_id,
                  "now": datetime.now(UTC).strftime("%Y-%m-%d %H:%M:%S")},
             )
+
+
+FOLLOW_KINDS = ("book", "author")
+STALE_DAYS = 3  # a half-listened book this old gets a nudge on the bell
+
+
+def author_key(author: str) -> str:
+    """What an author is followed by: the name without case, accents or spacing differences."""
+    return normalize_search(author)
+
+
+class SqlFollowRepository:
+    """Who follows which book or author. A book is followed by its id, an author by `author_key`."""
+
+    def __init__(self, engine: Engine, user_id: int):
+        self.engine = engine
+        self.user_id = user_id
+
+    def set(self, kind: str, target: str, following: bool) -> None:
+        params = {"u": self.user_id, "k": kind, "t": target}
+        with self.engine.begin() as conn:
+            conn.execute(text("DELETE FROM follows WHERE user_id = :u AND kind = :k AND target = :t"), params)
+            if following:
+                conn.execute(text("INSERT INTO follows (user_id, kind, target) VALUES (:u, :k, :t)"), params)
+
+    def is_following(self, kind: str, target: str) -> bool:
+        with self.engine.connect() as conn:
+            return conn.execute(text("SELECT 1 FROM follows WHERE user_id = :u AND kind = :k AND target = :t"),
+                                {"u": self.user_id, "k": kind, "t": target}).fetchone() is not None
+
+    @staticmethod
+    def followers(engine: Engine, kind: str, target: str) -> list[int]:
+        with engine.connect() as conn:
+            rows = conn.execute(text("SELECT user_id FROM follows WHERE kind = :k AND target = :t"), {"k": kind, "t": target}).fetchall()
+        return [int(r[0]) for r in rows]
+
+
+class SqlNotificationRepository:
+    """The bell: what happened to the books and authors one reader follows."""
+
+    def __init__(self, engine: Engine, user_id: int):
+        self.engine = engine
+        self.user_id = user_id
+
+    @staticmethod
+    def publish(engine: Engine, user_ids: list[int], kind: str, title: str, body: str, book_id: int | None) -> int:
+        """One notification per user, all alike. Returns how many were written."""
+        if not user_ids:
+            return 0
+        with engine.begin() as conn:
+            conn.execute(
+                text("INSERT INTO notifications (user_id, kind, title, body, book_id) VALUES (:u, :k, :t, :b, :book)"),
+                [{"u": u, "k": kind, "t": title[:255], "b": body[:512], "book": book_id} for u in user_ids],
+            )
+        return len(user_ids)
+
+    def has_today(self, kind: str) -> bool:
+        """Whether a notification of this kind was already written for the reader today (UTC)."""
+        start = datetime.now(UTC).strftime("%Y-%m-%d 00:00:00")
+        with self.engine.connect() as conn:
+            return conn.execute(text("SELECT 1 FROM notifications WHERE user_id = :u AND kind = :k AND created_at >= :s LIMIT 1"),
+                                {"u": self.user_id, "k": kind, "s": start}).fetchone() is not None
+
+    def remind_stale(self, days: int = STALE_DAYS) -> int:
+        """Nudge the reader about books left half-listened for `days` days. One nudge per pause: a new one is only written
+        after they listened again and stopped again. Returns how many were written."""
+        now = datetime.now(UTC).replace(tzinfo=None)
+        with self.engine.connect() as conn:
+            rows = conn.execute(
+                text("""SELECT p.book_id, b.title, p.last_read_at FROM user_book_progress p JOIN books b ON b.id = p.book_id
+                        WHERE p.user_id = :u AND p.status = 'reading' AND p.last_read_at < :cutoff
+                          AND NOT EXISTS (SELECT 1 FROM notifications n WHERE n.user_id = p.user_id AND n.kind = 'resume'
+                                          AND n.book_id = p.book_id AND n.created_at > p.last_read_at)"""),
+                {"u": self.user_id, "cutoff": (now - timedelta(days=days)).strftime("%Y-%m-%d %H:%M:%S")},
+            ).fetchall()
+        for book_id, title, last_read in rows:
+            last = last_read if isinstance(last_read, datetime) else datetime.fromisoformat(str(last_read))
+            self.publish(self.engine, [self.user_id], "resume", "Nghe tiếp nào?",
+                         f"Bạn đang nghe dở “{title}”, đã {max((now - last.replace(tzinfo=None)).days, days)} ngày chưa nghe tiếp.", book_id)
+        return len(rows)
+
+    def recent(self, limit: int = 30) -> tuple[int, list[dict[str, Any]]]:
+        """(number unread, the newest `limit` notifications, newest first)."""
+        with self.engine.connect() as conn:
+            unread = conn.execute(text("SELECT COUNT(*) FROM notifications WHERE user_id = :u AND is_read = 0"),
+                                  {"u": self.user_id}).scalar() or 0
+            rows = conn.execute(
+                text("""SELECT id, kind, title, body, book_id, is_read, created_at FROM notifications
+                        WHERE user_id = :u ORDER BY id DESC LIMIT :n"""),
+                {"u": self.user_id, "n": limit},
+            ).fetchall()
+        return int(unread), [
+            {"id": r[0], "kind": r[1], "title": r[2], "body": r[3], "book_id": r[4], "is_read": bool(r[5]), "created_at": r[6]}
+            for r in rows
+        ]
+
+    def mark_read(self, ids: list[int] | None = None) -> None:
+        """Mark these (or, with None, all) of the reader's notifications as read. Other people's ids are ignored."""
+        with self.engine.begin() as conn:
+            if ids is None:
+                conn.execute(text("UPDATE notifications SET is_read = 1 WHERE user_id = :u"), {"u": self.user_id})
+                return
+            for notification_id in ids:
+                conn.execute(text("UPDATE notifications SET is_read = 1 WHERE user_id = :u AND id = :id"),
+                             {"u": self.user_id, "id": notification_id})
+
+
+class SqlAdminStatsRepository:
+    """What the administrator's statistics page reads: every member's sessions (never an administrator's), TTS usage."""
+
+    def __init__(self, engine: Engine):
+        self.engine = engine
+
+    def session_rows(self, since: datetime) -> list[tuple[Any, ...]]:
+        with self.engine.connect() as conn:
+            rows = conn.execute(
+                text("""SELECT rs.user_id, rs.book_id, rs.start_time, rs.duration_seconds, rs.words_read, b.title, b.author, c.name
+                        FROM reading_sessions rs JOIN users u ON u.id = rs.user_id JOIN books b ON b.id = rs.book_id
+                        LEFT JOIN categories c ON c.id = b.category_id
+                        WHERE u.role <> 'admin' AND rs.start_time >= :since"""),
+                {"since": since.strftime("%Y-%m-%d 00:00:00")},
+            ).fetchall()
+        return [tuple(r) for r in rows]
+
+    def chars_by_day(self) -> dict[str, int]:
+        """Characters sent to the TTS provider per day (the daily counters kept in app_settings)."""
+        with self.engine.connect() as conn:
+            rows = conn.execute(text("SELECT setting_key, setting_value FROM app_settings WHERE setting_key LIKE 'chars_used:%'")).fetchall()
+        return {str(k).split(":", 1)[1]: int(v or 0) for k, v in rows}
+
+    def counts(self) -> dict[str, int]:
+        with self.engine.connect() as conn:
+            members = conn.execute(text("SELECT COUNT(*) FROM users WHERE role <> 'admin'")).scalar() or 0
+            admins = conn.execute(text("SELECT COUNT(*) FROM users WHERE role = 'admin'")).scalar() or 0
+            books = conn.execute(text("SELECT COUNT(*) FROM books WHERE is_public = 1")).scalar() or 0
+        return {"members": int(members), "admins": int(admins), "public_books": int(books)}
+
+
+class SqlPronunciationRepository:
+    """How the voice should say certain words (administrators' lexicon): "TTS" -> "tê tê ét"."""
+
+    def __init__(self, engine: Engine):
+        self.engine = engine
+
+    def list_all(self) -> list[dict[str, Any]]:
+        with self.engine.connect() as conn:
+            rows = conn.execute(text("SELECT id, word, spoken FROM pronunciations ORDER BY word")).fetchall()
+        return [{"id": int(r[0]), "word": r[1], "spoken": r[2]} for r in rows]
+
+    def add(self, word: str, spoken: str) -> int:
+        """The new entry's id. A word is unique ignoring case ("tts" and "TTS" are the same entry): ValueError if it exists."""
+        with self.engine.begin() as conn:
+            if conn.execute(text("SELECT 1 FROM pronunciations WHERE LOWER(word) = :w"), {"w": word.lower()}).fetchone():
+                raise ValueError(f"'{word}' already has a pronunciation.")
+            result = conn.execute(text("INSERT INTO pronunciations (word, spoken) VALUES (:w, :s)"), {"w": word, "s": spoken})
+            return int(result.lastrowid or 0)
+
+    def delete(self, entry_id: int) -> bool:
+        with self.engine.begin() as conn:
+            return conn.execute(text("DELETE FROM pronunciations WHERE id = :id"), {"id": entry_id}).rowcount > 0
+
+
+class SqlGoalRepository:
+    """What the daily goal, the streak and the badges are computed from: one reader's sessions and finished books."""
+
+    GOAL_KEY = "daily_goal_minutes"
+
+    def __init__(self, engine: Engine, user_id: int):
+        self.engine = engine
+        self.user_id = user_id
+
+    def goal_minutes(self) -> int:
+        return int(SqlUserSettingsRepository(self.engine, self.user_id).get(self.GOAL_KEY, "0") or 0)
+
+    def set_goal_minutes(self, minutes: int) -> None:
+        SqlUserSettingsRepository(self.engine, self.user_id).set(self.GOAL_KEY, str(minutes))
+
+    def daily_minutes(self, days: int) -> list[dict[str, Any]]:
+        """One row per day (zero-filled, today last): the same Pandas table as the personal statistics page."""
+        return SqlSessionRepository(self.engine, self.user_id).get_daily_stats(days)
+
+    def totals(self) -> tuple[float, int]:
+        """(hours listened ever, books finished)."""
+        with self.engine.connect() as conn:
+            seconds = conn.execute(text("SELECT COALESCE(SUM(duration_seconds), 0) FROM reading_sessions WHERE user_id = :u"),
+                                   {"u": self.user_id}).scalar() or 0
+            done = conn.execute(text("SELECT COUNT(*) FROM user_book_progress WHERE user_id = :u AND status = 'completed'"),
+                                {"u": self.user_id}).scalar() or 0
+        return float(seconds) / 3600.0, int(done)
+
+
+class SqlReviewRepository:
+    """Star ratings (1-5) with an optional comment: one per reader per book."""
+
+    def __init__(self, engine: Engine):
+        self.engine = engine
+
+    def upsert(self, user_id: int, book_id: int, rating: int, comment: str) -> None:
+        now = datetime.now(UTC).strftime("%Y-%m-%d %H:%M:%S")
+        params = {"u": user_id, "b": book_id, "r": rating, "c": comment, "now": now}
+        with self.engine.begin() as conn:
+            updated = conn.execute(text("UPDATE book_reviews SET rating = :r, comment = :c, updated_at = :now WHERE user_id = :u AND book_id = :b"), params).rowcount
+            if updated == 0:
+                conn.execute(text("INSERT INTO book_reviews (user_id, book_id, rating, comment, created_at, updated_at) VALUES (:u, :b, :r, :c, :now, :now)"), params)
+
+    def delete(self, user_id: int, book_id: int) -> bool:
+        with self.engine.begin() as conn:
+            return conn.execute(text("DELETE FROM book_reviews WHERE user_id = :u AND book_id = :b"), {"u": user_id, "b": book_id}).rowcount > 0
+
+    def for_book(self, book_id: int, limit: int = 50) -> list[dict[str, Any]]:
+        """Newest first, with the reviewer's display name."""
+        with self.engine.connect() as conn:
+            rows = conn.execute(
+                text("""SELECT r.user_id, u.full_name, r.rating, r.comment, r.updated_at FROM book_reviews r JOIN users u ON u.id = r.user_id
+                        WHERE r.book_id = :b ORDER BY r.updated_at DESC, r.user_id LIMIT :n"""), {"b": book_id, "n": limit}).fetchall()
+        return [{"user_id": int(r[0]), "user_name": r[1], "rating": int(r[2]), "comment": r[3] or "", "updated_at": r[4]} for r in rows]
+
+    def summaries(self, book_ids: list[int]) -> dict[int, tuple[float, int]]:
+        """book id -> (average stars, number of ratings), only for books that have any."""
+        if not book_ids:
+            return {}
+        marks = ", ".join(f":b{i}" for i in range(len(book_ids)))
+        with self.engine.connect() as conn:
+            rows = conn.execute(text(f"SELECT book_id, AVG(rating), COUNT(*) FROM book_reviews WHERE book_id IN ({marks}) GROUP BY book_id"),  # noqa: S608
+                                {f"b{i}": b for i, b in enumerate(book_ids)}).fetchall()
+        return {int(r[0]): (round(float(r[1]), 1), int(r[2])) for r in rows}
+
+
+class SqlCollectionRepository:
+    """Collections of books: a reader's own lists, and the public ones the administrators curate."""
+
+    def __init__(self, engine: Engine):
+        self.engine = engine
+
+    def create(self, owner_id: int, name: str, description: str, is_public: bool) -> int:
+        with self.engine.begin() as conn:
+            result = conn.execute(text("INSERT INTO collections (owner_id, name, description, is_public) VALUES (:o, :n, :d, :p)"),
+                                  {"o": owner_id, "n": name, "d": description, "p": 1 if is_public else 0})
+            return int(result.lastrowid or 0)
+
+    def get(self, collection_id: int) -> dict[str, Any] | None:
+        with self.engine.connect() as conn:
+            row = conn.execute(text("SELECT id, owner_id, name, description, is_public FROM collections WHERE id = :id"), {"id": collection_id}).fetchone()
+        return {"id": int(row[0]), "owner_id": int(row[1]), "name": row[2], "description": row[3] or "", "is_public": bool(row[4])} if row else None
+
+    # A book counts for a viewer only if they may see it: a public one, or their own (a book taken private later drops out).
+    _SEEN = "(b.is_public = 1 OR b.owner_id = :viewer)"
+
+    def list_visible(self, viewer: int, book_id: int | None = None) -> list[dict[str, Any]]:
+        """The viewer's own collections and the public ones, newest first. `has_book`: whether `book_id` is in each."""
+        with self.engine.connect() as conn:
+            rows = conn.execute(text("SELECT id, owner_id, name, description, is_public FROM collections WHERE is_public = 1 OR owner_id = :v ORDER BY id DESC"),
+                                {"v": viewer}).fetchall()
+            items = [{"id": int(r[0]), "owner_id": int(r[1]), "name": r[2], "description": r[3] or "", "is_public": bool(r[4]),
+                      "book_count": 0, "has_book": False, "covers": []} for r in rows]
+            by_id = {i["id"]: i for i in items}
+            if by_id:
+                marks = ", ".join(f":c{i}" for i in range(len(by_id)))
+                params: dict[str, Any] = {f"c{i}": cid for i, cid in enumerate(by_id)} | {"viewer": viewer}
+                for cid, cover, book in conn.execute(
+                        text(f"""SELECT cb.collection_id, b.cover_path, b.id FROM collection_books cb JOIN books b ON b.id = cb.book_id
+                                 WHERE cb.collection_id IN ({marks}) AND {self._SEEN} ORDER BY cb.collection_id, cb.position"""), params):  # noqa: S608
+                    entry = by_id[int(cid)]
+                    entry["book_count"] += 1
+                    entry["has_book"] = entry["has_book"] or book == book_id
+                    if len(entry["covers"]) < 4:
+                        entry["covers"].append(cover)
+        return items
+
+    def books(self, collection_id: int, viewer: int) -> list[dict[str, Any]]:
+        with self.engine.connect() as conn:
+            rows = conn.execute(
+                text(f"""SELECT b.id, b.title, b.author, b.cover_path, b.total_chapters, b.total_words, c.name
+                         FROM collection_books cb JOIN books b ON b.id = cb.book_id LEFT JOIN categories c ON c.id = b.category_id
+                         WHERE cb.collection_id = :c AND {self._SEEN} ORDER BY cb.position"""),  # noqa: S608
+                {"c": collection_id, "viewer": viewer}).fetchall()
+        return [{"id": int(r[0]), "title": r[1], "author": r[2] or "", "cover_path": r[3], "total_chapters": int(r[4]),
+                 "total_words": int(r[5]), "category": r[6]} for r in rows]
+
+    def update(self, collection_id: int, name: str | None, description: str | None) -> None:
+        current = self.get(collection_id)
+        if current is None:
+            return
+        with self.engine.begin() as conn:
+            conn.execute(text("UPDATE collections SET name = :n, description = :d WHERE id = :id"),
+                         {"n": current["name"] if name is None else name, "d": current["description"] if description is None else description, "id": collection_id})
+
+    def delete(self, collection_id: int) -> None:
+        with self.engine.begin() as conn:
+            conn.execute(text("DELETE FROM collection_books WHERE collection_id = :id"), {"id": collection_id})
+            conn.execute(text("DELETE FROM collections WHERE id = :id"), {"id": collection_id})
+
+    def add_book(self, collection_id: int, book_id: int) -> None:
+        with self.engine.begin() as conn:
+            if conn.execute(text("SELECT 1 FROM collection_books WHERE collection_id = :c AND book_id = :b"), {"c": collection_id, "b": book_id}).fetchone():
+                return
+            last = conn.execute(text("SELECT COALESCE(MAX(position), 0) FROM collection_books WHERE collection_id = :c"), {"c": collection_id}).scalar() or 0
+            conn.execute(text("INSERT INTO collection_books (collection_id, book_id, position) VALUES (:c, :b, :p)"),
+                         {"c": collection_id, "b": book_id, "p": int(last) + 1})
+
+    def remove_book(self, collection_id: int, book_id: int) -> None:
+        with self.engine.begin() as conn:
+            conn.execute(text("DELETE FROM collection_books WHERE collection_id = :c AND book_id = :b"), {"c": collection_id, "b": book_id})
+
+
+class SqlAuditRepository:
+    """What administrators did to the shared content: who, what, to what, when."""
+
+    def __init__(self, engine: Engine):
+        self.engine = engine
+
+    def record(self, admin_id: int, admin_name: str, action: str, target: str) -> None:
+        with self.engine.begin() as conn:
+            conn.execute(text("INSERT INTO audit_log (admin_id, admin_name, action, target) VALUES (:i, :n, :a, :t)"),
+                         {"i": admin_id, "n": admin_name[:64], "a": action[:60], "t": target[:255]})
+
+    def recent(self, limit: int = 100) -> list[dict[str, Any]]:
+        with self.engine.connect() as conn:
+            rows = conn.execute(text("SELECT id, admin_name, action, target, created_at FROM audit_log ORDER BY id DESC LIMIT :n"), {"n": limit}).fetchall()
+        return [{"id": int(r[0]), "admin_name": r[1], "action": r[2], "target": r[3], "created_at": r[4]} for r in rows]

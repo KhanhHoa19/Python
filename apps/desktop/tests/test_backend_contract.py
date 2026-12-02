@@ -292,8 +292,9 @@ def test_admin_api_and_voice_studio(api: ApiClient, admin_api: ApiClient, tmp_pa
         api.rename_voice(voice["voice_id"], "hack")
     assert other.value.status == 403
 
-    users = {u["username"]: u for u in admin_api.admin_users()}
-    assert users["tester"]["role"] == "user" and users["admin"]["voice_count"] == 1
+    listing = admin_api.admin_users()
+    users = {u["username"]: u for u in listing["users"]}
+    assert users["tester"]["role"] == "user" and "admin" not in users and listing["admin_count"] == 1
 
 
 def test_two_voices_end_to_end(api: ApiClient, tmp_path) -> None:
@@ -337,3 +338,16 @@ def test_recommendations_for_a_new_and_a_returning_reader(api: ApiClient, admin_
     assert api.recommendations("hoi-hop")["items"] and api.recommendations("lang-man")["items"] == []
     api.add_to_shelf(saved["items"][0]["id"])
     assert api.recommendations()["items"] == []  # on the shelf now: nothing left to suggest
+
+
+def test_book_detail_description_chapters_and_shelf_state(api: ApiClient, admin_api: ApiClient, tmp_path) -> None:
+    text = tmp_path / "chi_tiet.txt"
+    text.write_text("Chương 1\n\nMột câu đầu tiên. Một câu nữa.\n\nChương 2\n\nCâu của chương hai.", encoding="utf-8")
+    public = admin_api.ingest_book(text, title="Sách chi tiết", is_public=True, description="  Giới thiệu\n\n\n\nvề tác phẩm  ")["book_id"]
+    detail = api.get_book(public)
+    assert detail["description"] == "Giới thiệu\n\nvề tác phẩm" and detail["estimated_minutes"] >= 1
+    assert detail["on_shelf"] is False and detail["progress"] is None and detail["is_mine"] is False
+    assert [c["title"] for c in api.get_chapters(public)] == ["Chương 1", "Chương 2"]
+    assert admin_api.update_book(public, description="Đã sửa")["description"] == "Đã sửa"
+    api.add_to_shelf(public)
+    assert api.get_book(public)["on_shelf"] is True and api.get_book(public)["description"] == "Đã sửa"

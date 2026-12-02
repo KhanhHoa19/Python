@@ -24,7 +24,7 @@ interface LibraryPageProps {
 
 /** S01 – Kệ sách của tôi: 4 tabs by reading status. */
 export const LibraryPage: React.FC<LibraryPageProps> = ({ library, active }) => {
-  const { openInReader, openQuotes, toast, showError, category, categories, setCategory } = useApp();
+  const { openBook, openQuotes, toast, showError, category, categories, setCategory } = useApp();
   const [tab, setTab] = useState<ShelfTab | null>(null); // null until the first counts decide which tab to open
   const [query, setQuery] = useState('');
   const [source, setSource] = useState<SourceValue>('all');
@@ -138,7 +138,7 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({ library, active }) => 
               <BookCard
                 key={book.id}
                 book={book}
-                onRead={() => openInReader(book.id, book.title)}
+                onOpen={() => openBook(book.id)}
                 onEdit={() => setBookToEdit(book)}
                 onNotes={() => openQuotes(book.id)}
                 onExport={() => setExporting(book)}

@@ -91,11 +91,11 @@ class ModalDialog(ctk.CTkToplevel):
             pass
 
     def pick_file(self, **options: Any) -> str:
-        """`filedialog.askopenfilename` that hands the keyboard and the grab back to this dialog afterwards."""
-        from tkinter import filedialog
+        """The operating system's file chooser (see ui/native_dialog.py); the keyboard and the grab come back afterwards."""
+        from ui import native_dialog
 
         try:
-            return str(filedialog.askopenfilename(parent=self, **options) or "")
+            return native_dialog.open_file(self, options.get("title", ""), options.get("filetypes"))
         finally:
             self.after(50, self._regain)
 

@@ -3,7 +3,7 @@
 Bộ mockup này là **hợp đồng giao diện chung** cho Web (React) và Desktop (CustomTkinter).
 Công nghệ khác nhau, nhưng **số màn hình, tên màn, chức năng, trạng thái và API phải khớp nhau**.
 
-## Danh sách màn hình (12 màn – cả hai client đều phải có đủ)
+## Danh sách màn hình (15 màn – cả hai client đều phải có đủ)
 
 | Mã | Màn hình | File | Loại | Nhóm tab |
 |----|----------|------|------|----------|
@@ -18,6 +18,9 @@ Công nghệ khác nhau, nhưng **số màn hình, tên màn, chức năng, tr�
 | S10 | Khám phá | [S10-explore.md](S10-explore.md) | Trang | Khám Phá |
 | S12 | Gợi Ý (đề xuất sách) | [S12-recommend.md](S12-recommend.md) | Trang | Gợi Ý |
 | S11 | Quản Trị (chỉ admin) | [S11-admin.md](S11-admin.md) | Trang | Quản Trị |
+| S13 | Chi tiết sách | [S13-book-detail.md](S13-book-detail.md) | Trang phụ (không có nút sidebar) | tab đang mở |
+| S14 | Chuông thông báo | [S14-notifications.md](S14-notifications.md) | Thả xuống (góc trên phải, mọi màn) | – |
+| S15 | Bộ Sưu Tập | [S15-collections.md](S15-collections.md) | Trang | Bộ Sưu Tập |
 | S09 | Đăng nhập & Đăng ký | [S09-login.md](S09-login.md) | Trang (ngoài sidebar) | – |
 
 ## Điều hướng chung
@@ -43,18 +46,23 @@ Thanh điều hướng là **sidebar dọc bên trái** (web ở màn hẹp ≤ 
 
 | Tab | Màn chính | Màn phụ |
 |-----|-----------|---------|
-| Phòng Đọc | S03 | S04 (ô chọn giọng › `+ Thêm giọng mới…` chuyển sang màn Kho Giọng Đọc) |
-| Khám Phá | S10 | S02 (admin đăng sách hệ thống) |
-| Gợi Ý | S12 | S10 (thêm vào kệ), S03 (nghe ngay) |
-| Kệ Sách Của Tôi | S01 (4 tab theo trạng thái) | S02, S07 |
+| Phòng Đọc | S03 (nút `Tìm trong sách`) | S04 (ô chọn giọng › `+ Thêm giọng mới…` chuyển sang màn Kho Giọng Đọc) |
+| Khám Phá | S10 | S13 (bấm sách), S02 (admin đăng sách hệ thống) |
+| Gợi Ý | S12 | S13 (bấm sách), S10 (thêm vào kệ) |
+| Kệ Sách Của Tôi | S01 (4 tab theo trạng thái) | S13 (bấm sách), S02, S07 |
+| Bộ Sưu Tập | S15 | S13 (bấm sách) |
 | Trích Dẫn Yêu Thích | S06 | S03 (nút ⭐ / phím B lưu trích dẫn) |
-| Thống Kê | S08 | – |
+| Thống Kê | S08 (có mục tiêu mỗi ngày, chuỗi ngày, huy hiệu) | – |
 | Công cụ › Kết nối & Cài đặt | S05 | – |
 | Kho Giọng Đọc | S04 (giọng hệ thống + giọng của tôi) | hộp thoại Thêm giọng mới, Đổi tên |
-| Quản Trị (chỉ `role=admin`) | S11 (sách hệ thống, thể loại, giọng hệ thống, người dùng) | – |
+| Quản Trị (chỉ `role=admin`) | S11 (thống kê hệ thống, sách hệ thống, thể loại, giọng hệ thống, âm thanh nền, phát âm, người dùng, thông báo) | S13 (nút `Chi tiết` ở mỗi sách), S03 (`Nghe thử`) |
 | Công cụ › Giao diện | đổi Tự động / Sáng / Tối (lưu lại) | – |
 
 Mở app lần đầu: vào **Thư Viện** nếu chưa có tài liệu; nếu có tài liệu đọc dở thì vào **Phòng Đọc** và hiện nút *Tiếp tục đọc*.
+
+## Admin chỉ có Quản Trị
+
+Tài khoản `role=admin` thấy **một mục duy nhất** trên sidebar: **Quản Trị** (cũng là màn mở đầu; không mở lại sách đang đọc dở, không có chuông thông báo). Phòng Đọc, Khám Phá, Gợi Ý, Kệ Sách, Trích Dẫn, Thống Kê, Kho Giọng Đọc là màn của người nghe và ẩn với admin. Hai màn phụ vẫn mở được từ Quản Trị: **S13 Chi tiết sách** (nút `Chi tiết` ở mỗi sách hệ thống; có `Sửa thông tin`, `Thêm chương`) và **S03 Phòng Đọc** (nút `Nghe thử` ở S13: nghe thử sách/chương/giọng, **không** thêm vào kệ, **không** có `Theo dõi`). Sidebar vẫn sáng mục Quản Trị khi đang ở các màn phụ.
 
 ## Quy ước chung
 

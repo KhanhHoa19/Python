@@ -15,12 +15,15 @@ from player.audio_output import AudioOutput
 from player.controller import ReaderController
 from ui import theme
 from ui.admin_tab import AdminTab
+from ui.book_detail_tab import BookDetailTab
+from ui.collections_view import CollectionsView
 from ui.common import AppContext, error_text
 from ui.dialogs import SettingsDialog
 from ui.dispatcher import UiDispatcher
 from ui.explore_tab import ExploreTab
 from ui.images import CoverCache
 from ui.library_tab import LibraryTab
+from ui.notification_bell import NotificationBell
 from ui.quotes_tab import QuotesTab
 from ui.reader_tab import ReaderTab
 from ui.recommend_tab import RecommendTab
@@ -31,8 +34,9 @@ from ui.voices_tab import VoicesTab
 
 logger = logging.getLogger(__name__)
 
-TAB_READER, TAB_EXPLORE, TAB_RECOMMEND, TAB_LIBRARY, TAB_QUOTES, TAB_STATS, TAB_VOICES, TAB_ADMIN = (
-    "Phòng Đọc", "Khám Phá", "Gợi Ý", "Kệ Sách Của Tôi", "Trích Dẫn Yêu Thích", "Thống Kê", "Kho Giọng Đọc", "Quản Trị")
+TAB_READER, TAB_EXPLORE, TAB_RECOMMEND, TAB_LIBRARY, TAB_QUOTES, TAB_STATS, TAB_VOICES, TAB_ADMIN, TAB_BOOK, TAB_COLLECTIONS = (
+    "Phòng Đọc", "Khám Phá", "Gợi Ý", "Kệ Sách Của Tôi", "Trích Dẫn Yêu Thích", "Thống Kê", "Kho Giọng Đọc", "Quản Trị", "Chi Tiết Sách",
+    "Bộ Sưu Tập")
 
 
 class _ListenerProxy:
@@ -90,22 +94,31 @@ class App(ctk.CTk):
         self.tabs.grid(row=0, column=0, sticky="nsew")
         self.columnconfigure(0, weight=1)
         self.rowconfigure(0, weight=1)
-        self.reader_tab = ReaderTab(self.tabs.add(TAB_READER, "🎧"), self.ctx)
-        self.explore_tab = ExploreTab(self.tabs.add(TAB_EXPLORE, "🧭"), self.ctx)
-        self.recommend_tab = RecommendTab(self.tabs.add(TAB_RECOMMEND, "✨"), self.ctx)
-        self.library_tab = LibraryTab(self.tabs.add(TAB_LIBRARY, "📚"), self.ctx)
-        self.quotes_tab = QuotesTab(self.tabs.add(TAB_QUOTES, "⭐"), self.ctx)
-        self.stats_tab = StatsTab(self.tabs.add(TAB_STATS, "📊"), self.ctx)
-        self.voices_tab = VoicesTab(self.tabs.add(TAB_VOICES, "🎙"), self.ctx)
-        screens = [self.reader_tab, self.explore_tab, self.recommend_tab, self.library_tab, self.quotes_tab, self.stats_tab, self.voices_tab]
+        is_admin = self.user.get("role") == "admin"
+        member = not is_admin  # an administrator only has Quản Trị in the sidebar; the other screens open from it (preview)
+        self.reader_tab = ReaderTab(self.tabs.add(TAB_READER, "🎧", nav=member), self.ctx)
+        self.explore_tab = ExploreTab(self.tabs.add(TAB_EXPLORE, "🧭", nav=member), self.ctx)
+        self.book_detail_tab = BookDetailTab(self.tabs.add(TAB_BOOK, "📖", nav=False), self.ctx)
+        self._detail_back = TAB_ADMIN if is_admin else TAB_EXPLORE  # the screen "Quay lại" returns to
+        self.recommend_tab = RecommendTab(self.tabs.add(TAB_RECOMMEND, "✨", nav=member), self.ctx)
+        self.library_tab = LibraryTab(self.tabs.add(TAB_LIBRARY, "📚", nav=member), self.ctx)
+        self.collections_tab = CollectionsView(self.tabs.add(TAB_COLLECTIONS, "▤", nav=member), self.ctx)
+        self.quotes_tab = QuotesTab(self.tabs.add(TAB_QUOTES, "⭐", nav=member), self.ctx)
+        self.stats_tab = StatsTab(self.tabs.add(TAB_STATS, "📊", nav=member), self.ctx)
+        self.voices_tab = VoicesTab(self.tabs.add(TAB_VOICES, "🎙", nav=member), self.ctx)
+        screens = [self.reader_tab, self.explore_tab, self.book_detail_tab, self.recommend_tab, self.library_tab, self.collections_tab, self.quotes_tab, self.stats_tab, self.voices_tab]
         self.admin_tab: AdminTab | None = None
-        if self.user.get("role") == "admin":  # the screen does not exist for anyone else
+        if is_admin:  # the screen does not exist for anyone else
             self.admin_tab = AdminTab(self.tabs.add(TAB_ADMIN, "🛡"), self.ctx)
             screens.append(self.admin_tab)
         for tab in screens:
-            tab.pack(fill="both", expand=True, padx=24, pady=(18, 8))
+            tab.pack(fill="both", expand=True, padx=24, pady=(18 if is_admin else 58, 8))  # a member's top band is where the bell floats
         proxy.target = self.reader_tab
 
+        self.bell: NotificationBell | None = None
+        if member:
+            self.bell = NotificationBell(self.tabs.content, self.ctx, overlay=self.tabs.content)
+            self.bell.place(relx=1.0, x=-28, y=10, anchor="ne")
         self._build_banner()
         self.tabs.set_account(self.user)
         self.tabs.add_tool("⚙   Kết nối & Cài đặt", self.open_settings)
@@ -120,6 +133,10 @@ class App(ctk.CTk):
         self.protocol("WM_DELETE_WINDOW", self._on_close)
         self.ui.start()
         self.startup_load()
+        if self.bell:
+            self.bell.start()
+        if is_admin:
+            self.tabs.set(TAB_ADMIN, notify=True)
 
     # -- layout --------------------------------------------------------------------------------------------
 
@@ -219,6 +236,16 @@ class App(ctk.CTk):
             self.ctx.reader.speed = float(settings["default_speed"])
             self.reader_tab.set_speed_label(self.ctx.reader.speed)
 
+    def open_book(self, book_id: int) -> None:
+        """The book's detail page (cover, facts, description, chapters): where listening starts from."""
+        if self.tabs.get() != TAB_BOOK:
+            self._detail_back = self.tabs.get()
+        self.book_detail_tab.show(book_id)
+        self.tabs.set(TAB_BOOK)
+
+    def close_book_detail(self) -> None:
+        self.tabs.set(self._detail_back, notify=True)
+
     def open_voices(self) -> None:
         self.tabs.set(TAB_VOICES, notify=True)
 
@@ -271,7 +298,7 @@ class App(ctk.CTk):
 
     def on_library_loaded(self, books: list[dict[str, Any]]) -> None:
         """First load only: reopen the book that was being read, positioned but not playing."""
-        if self._resumed or self.ctx.reader.book:
+        if self._resumed or self.ctx.reader.book or self.admin_tab:  # an administrator opens on Quản Trị
             return
         self._resumed = True
         book = most_recent_unfinished(books)
@@ -308,6 +335,8 @@ class App(ctk.CTk):
             self.recommend_tab.refresh()
         elif current == TAB_LIBRARY:
             self.library_tab.refresh()
+        elif current == TAB_COLLECTIONS:
+            self.collections_tab.refresh()
         elif current == TAB_QUOTES:
             self.quotes_tab.refresh()
         elif current == TAB_STATS:
@@ -363,6 +392,8 @@ class App(ctk.CTk):
     def _on_close(self) -> None:
         """Stop workers, flush bookmark + session (bounded wait), release audio, then close."""
         self.ctx.api.on_unauthorized = None  # the final saves below may be refused; that is not news any more
+        if self.bell:
+            self.bell.stop()
         self.quotes_tab.shutdown()
         self.ui.close()
         flusher = threading.Thread(target=self.ctx.reader.close_book, daemon=True)

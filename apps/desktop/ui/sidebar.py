@@ -22,6 +22,7 @@ class SidebarTabs(ctk.CTkFrame):
         self._buttons: dict[str, ctk.CTkButton] = {}
         self._icons: dict[str, str] = {}
         self._current: str | None = None
+        self._lit: str | None = None  # the nav button drawn as active
         self.columnconfigure(1, weight=1)
         self.rowconfigure(0, weight=1)
 
@@ -78,15 +79,17 @@ class SidebarTabs(ctk.CTkFrame):
 
     # -- CTkTabview-compatible API ------------------------------------------------------------------
 
-    def add(self, name: str, icon: str = "•") -> ctk.CTkFrame:
+    def add(self, name: str, icon: str = "•", nav: bool = True) -> ctk.CTkFrame:
+        """A screen. With `nav=False` it has no button of its own (the book detail page): it is opened from another screen."""
         frame = ctk.CTkFrame(self.content, fg_color="transparent", corner_radius=0)
         frame.grid(row=1, column=0, sticky="nsew")
         frame.grid_remove()
         self._frames[name] = frame
         self._icons[name] = icon
-        button = self._nav_button(self.items, f"{icon}   {name}", lambda: self.set(name, notify=True))
-        button.grid(row=len(self._buttons), column=0, sticky="ew", pady=1)
-        self._buttons[name] = button
+        if nav:
+            button = self._nav_button(self.items, f"{icon}   {name}", lambda: self.set(name, notify=True))
+            button.grid(row=len(self._buttons), column=0, sticky="ew", pady=1)
+            self._buttons[name] = button
         if self._current is None:
             self.set(name, notify=False)
         return frame
@@ -98,10 +101,13 @@ class SidebarTabs(ctk.CTkFrame):
             return
         if self._current:
             self._frames[self._current].grid_remove()
-            self._style(self._buttons[self._current], active=False)
+        if name in self._buttons:  # a screen without a button keeps the highlight of the one it was opened from
+            if self._lit:
+                self._style(self._buttons[self._lit], active=False)
+            self._style(self._buttons[name], active=True)
+            self._lit = name
         self._current = name
         self._frames[name].grid()
-        self._style(self._buttons[name], active=True)
         if notify and self._command:
             self._command()
 

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { fetchCategories } from './api/booksApi.ts';
 import { listVoices } from './api/voicesApi.ts';
 import { getSettings } from './api/settingsApi.ts';
+import { NotificationBell } from './components/Notifications/NotificationBell.tsx';
 import { Sidebar } from './components/Sidebar/Sidebar.tsx';
 import { SettingsDialog } from './components/Dialogs/SettingsDialog.tsx';
 import { AppContext, AppContextValue, ReaderTarget, TabId } from './context/AppContext.tsx';
@@ -9,6 +10,8 @@ import { useLibrary } from './hooks/useLibrary.ts';
 import { useTheme } from './hooks/useTheme.ts';
 import { mostRecentUnfinished } from './lib/books.ts';
 import { AdminPage } from './pages/AdminPage.tsx';
+import { BookDetailPage } from './pages/BookDetailPage.tsx';
+import { CollectionsPage } from './pages/CollectionsPage.tsx';
 import { ExplorePage } from './pages/ExplorePage.tsx';
 import { RecommendPage } from './pages/RecommendPage.tsx';
 import { QuotesPage } from './pages/QuotesPage.tsx';
@@ -27,8 +30,11 @@ interface AppProps {
 }
 
 export function App({ user, onLogout }: AppProps) {
-  const [tab, setTab] = useState<TabId>('library');
+  const isAdmin = user.role === 'admin';
+  const [tab, setTab] = useState<TabId>(isAdmin ? 'admin' : 'library');
   const [readerTarget, setReaderTarget] = useState<ReaderTarget | null>(null);
+  const [detailBookId, setDetailBookId] = useState<number | null>(null);
+  const [detailBack, setDetailBack] = useState<TabId>('explore');
   const [settings, setSettings] = useState<AppSettings | null>(null);
   const [voiceList, setVoiceList] = useState<VoiceList | null>(null);
   const [voiceId, setVoiceIdState] = useState<string | null>(null);
@@ -60,6 +66,15 @@ export function App({ user, onLogout }: AppProps) {
     setReaderTarget({ bookId, title, startIndex, nonce: nonce.current });
     setTab('reader');
   }, []);
+
+  const openBook = useCallback(
+    (bookId: number) => {
+      setDetailBack(tab === 'book' ? detailBack : tab);
+      setDetailBookId(bookId);
+      setTab('book');
+    },
+    [tab, detailBack],
+  );
 
   const refreshVoices = useCallback(async () => {
     const list = await listVoices();
@@ -94,11 +109,11 @@ export function App({ user, onLogout }: AppProps) {
 
   // First successful library load: go to the reader if a book was left unfinished.
   useEffect(() => {
-    if (!library.loaded || resumed.current) return;
+    if (!library.loaded || resumed.current || isAdmin) return; // an administrator opens on Quản Trị, not on a half-read book
     resumed.current = true;
     const book = mostRecentUnfinished(library.books);
     if (book) openInReader(book.id, book.title);
-  }, [library.loaded, library.books, openInReader]);
+  }, [library.loaded, library.books, openInReader, isAdmin]);
 
   // A rename in the library must also update the title shown in the reader (without reloading it).
   useEffect(() => {
@@ -146,20 +161,22 @@ export function App({ user, onLogout }: AppProps) {
       toast,
       showError: setError,
       openInReader,
+      openBook,
+      detailBack,
       goTo: selectTab,
       openQuotes,
       openSettings: () => setShowSettings(true),
       openVoices: () => selectTab('voices'),
       refreshCategories: setCategories,
     }),
-    [user, onLogout, settings, categories, category, setCategory, openQuotes, theme.resolved, voiceList, voiceId, refreshVoices, refreshSettings, toast, openInReader, selectTab],
+    [user, onLogout, settings, categories, category, setCategory, openQuotes, theme.resolved, voiceList, voiceId, refreshVoices, refreshSettings, toast, openInReader, openBook, detailBack, selectTab],
   );
 
   return (
     <AppContext.Provider value={value}>
       <div className="app-shell">
         <Sidebar
-          current={tab}
+          current={isAdmin ? 'admin' : tab === 'book' ? detailBack : tab}
           user={user}
           onLogout={onLogout}
           theme={theme.preference}
@@ -169,6 +186,7 @@ export function App({ user, onLogout }: AppProps) {
         />
 
         <div className="content">
+        {!isAdmin && <header className="topbar"><NotificationBell /></header>}
         {banner && (
           <div className="banner-error" role="alert">
             <span>{banner}</span>
@@ -182,8 +200,10 @@ export function App({ user, onLogout }: AppProps) {
         <main className="main-container">
           <section hidden={tab !== 'reader'} aria-label="Phòng Đọc"><ReaderPage target={readerTarget} visible={tab === 'reader'} /></section>
           <section hidden={tab !== 'explore'} aria-label="Khám Phá"><ExplorePage active={tab === 'explore'} library={library} /></section>
+          <section hidden={tab !== 'book'} aria-label="Chi tiết sách">{detailBookId !== null && <BookDetailPage bookId={detailBookId} active={tab === 'book'} library={library} />}</section>
           <section hidden={tab !== 'recommend'} aria-label="Gợi Ý"><RecommendPage active={tab === 'recommend'} library={library} /></section>
           <section hidden={tab !== 'library'} aria-label="Kệ Sách Của Tôi"><LibraryPage library={library} active={tab === 'library'} /></section>
+          <section hidden={tab !== 'collections'} aria-label="Bộ Sưu Tập"><CollectionsPage active={tab === 'collections'} /></section>
           <section hidden={tab !== 'quotes'} aria-label="Trích Dẫn Yêu Thích"><QuotesPage active={tab === 'quotes'} library={library} bookId={quotesBook} onBookChange={setQuotesBook} /></section>
           <section hidden={tab !== 'stats'} aria-label="Thống Kê"><StatsPage active={tab === 'stats'} /></section>
           <section hidden={tab !== 'voices'} aria-label="Kho Giọng Đọc"><VoicesPage active={tab === 'voices'} /></section>

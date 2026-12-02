@@ -76,12 +76,16 @@ def create_app(test_config: dict[str, Any] | None = None) -> FastAPI:
     from src.api.routes.auth import router as auth_router
     from src.api.routes.books import router as books_router
     from src.api.routes.categories import router as categories_router
+    from src.api.routes.collections import router as collections_router
     from src.api.routes.covers import router as covers_router
     from src.api.routes.export import router as export_router
+    from src.api.routes.goals import router as goals_router
     from src.api.routes.health import router as health_router
     from src.api.routes.notes import router as notes_router
+    from src.api.routes.notifications import router as notifications_router
     from src.api.routes.player import router as player_router
     from src.api.routes.recommend import router as recommend_router
+    from src.api.routes.reviews import router as reviews_router
     from src.api.routes.settings import router as settings_router
     from src.api.routes.voices import router as voices_router
 
@@ -93,6 +97,9 @@ def create_app(test_config: dict[str, Any] | None = None) -> FastAPI:
     app.include_router(ambient_router, prefix="/api/ambient", dependencies=signed_in)
     app.include_router(categories_router, prefix="/api/categories", dependencies=signed_in)
     app.include_router(books_router, prefix="/api/books", dependencies=signed_in)
+    app.include_router(reviews_router, prefix="/api/books", dependencies=signed_in)
+    app.include_router(collections_router, prefix="/api/collections", dependencies=signed_in)
+    app.include_router(goals_router, prefix="/api/goals", dependencies=signed_in)
     app.include_router(player_router, prefix="/api", dependencies=signed_in)
     app.include_router(analytics_router, prefix="/api/analytics", dependencies=signed_in)
     app.include_router(voices_router, prefix="/api/voices", dependencies=signed_in)
@@ -100,6 +107,7 @@ def create_app(test_config: dict[str, Any] | None = None) -> FastAPI:
     app.include_router(settings_router, prefix="/api/settings", dependencies=signed_in)
     app.include_router(health_router, prefix="/api", dependencies=signed_in)
     app.include_router(export_router, prefix="/api", dependencies=signed_in)
+    app.include_router(notifications_router, prefix="/api/notifications", dependencies=signed_in)
     app.include_router(recommend_router, prefix="/api/recommendations", dependencies=signed_in)
     app.include_router(admin_router, prefix="/api/admin", dependencies=signed_in)  # each route also needs role=admin
 

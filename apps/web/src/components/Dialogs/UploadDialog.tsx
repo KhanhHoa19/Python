@@ -20,6 +20,7 @@ export const UploadDialog: React.FC<UploadDialogProps> = ({ defaultPublic = fals
   const [file, setFile] = useState<File | null>(null);
   const [title, setTitle] = useState('');
   const [author, setAuthor] = useState('');
+  const [description, setDescription] = useState('');
   const { user, categories } = useApp();
   const [categoryId, setCategoryId] = useState<number | null>(null);
   const [cover, setCover] = useState<File | null>(null);
@@ -45,7 +46,7 @@ export const UploadDialog: React.FC<UploadDialogProps> = ({ defaultPublic = fals
     setBusy(true);
     setError(null);
     try {
-      onUploaded(await uploadBookFile(file, { title: title.trim(), author: author.trim(), categoryId, cover, isPublic }));
+      onUploaded(await uploadBookFile(file, { title: title.trim(), author: author.trim(), description: description.trim(), categoryId, cover, isPublic }));
     } catch (err) {
       const message = err instanceof Error ? err.message : 'Tải lên thất bại.';
       setError(/scanned|OCR/i.test(message) ? 'Không đọc được chữ. Có thể đây là PDF scan (chưa hỗ trợ OCR).' : message);
@@ -81,6 +82,10 @@ export const UploadDialog: React.FC<UploadDialogProps> = ({ defaultPublic = fals
           <input id="upload-author" value={author} onChange={(e) => setAuthor(e.target.value)} />
         </div>
 
+        <div className="form-group">
+          <label htmlFor="upload-description">Mô tả tác phẩm (không bắt buộc)</label>
+          <textarea id="upload-description" rows={4} maxLength={5000} value={description} onChange={(e) => setDescription(e.target.value)} placeholder="Giới thiệu ngắn, hiện ở trang chi tiết sách" />
+        </div>
         <div className="form-group">
           <label htmlFor="upload-category">Thể loại</label>
           <select id="upload-category" value={categoryId ?? ''} onChange={(e) => setCategoryId(e.target.value ? Number(e.target.value) : null)}>

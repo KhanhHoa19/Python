@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { fetchDaily, fetchMetrics, fetchVoiceStats } from '../api/analyticsApi.ts';
+import { GoalsPanel } from '../components/Stats/GoalsPanel.tsx';
 import { PageHeader } from '../components/common/PageHeader.tsx';
 import { EmptyState, ErrorState, LoadingState } from '../components/common/StateViews.tsx';
 import { BarChart } from '../components/Stats/BarChart.tsx';
@@ -48,6 +49,8 @@ export const StatsPage: React.FC<StatsPageProps> = ({ active }) => {
           ))}
         </div>
       </PageHeader>
+
+      <GoalsPanel active={active} />
 
       {stats.loading && !stats.data && <LoadingState />}
       {stats.error && <ErrorState message={stats.error} onRetry={stats.reload} />}

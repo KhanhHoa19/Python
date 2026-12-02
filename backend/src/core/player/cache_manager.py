@@ -81,6 +81,7 @@ _VOICE_SHAPES: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("heygen", re.compile(r"^[0-9a-f]{32}$")),
     ("edge-tts", re.compile(r"^[a-z]{2,3}-[A-Z]{2}(?:-[A-Za-z]+)?-\w+Neural$")),
     ("openai", re.compile(r"^(?:alloy|ash|ballad|coral|echo|fable|nova|onyx|sage|shimmer|verse)$")),
+    ("elevenlabs", re.compile(r"^[A-Za-z0-9]{20}$")),
     ("mock", re.compile(r"^mock-")),
 )
 

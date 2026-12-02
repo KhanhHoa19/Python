@@ -470,3 +470,75 @@ textarea { width: 100%; resize: vertical; }
 .filter-label { font-size: 0.78rem; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); align-self: center; min-width: 5.2rem; }
 .reason-list { list-style: none; display: flex; flex-direction: column; gap: 0.2rem; margin: 0.1rem 0 0.2rem; }
 .reason-list li { font-size: 0.8rem; color: var(--accent); display: flex; align-items: center; gap: 0.3rem; }
+
+/* ---------- Chi tiết sách (S13) ---------- */
+.cover-link, .title-link { display: block; width: 100%; text-align: left; padding: 0; background: none; border: 0; color: inherit; font: inherit; cursor: pointer; }
+.title-link:hover { color: var(--accent); }
+.book-detail { display: flex; flex-direction: column; gap: 1.4rem; }
+.detail-hero { display: grid; grid-template-columns: minmax(170px, 250px) 1fr; gap: 1.75rem; align-items: start; }
+.detail-cover { border-radius: var(--radius-lg); overflow: hidden; box-shadow: var(--shadow); }
+.detail-main { display: flex; flex-direction: column; gap: 0.6rem; min-width: 0; }
+.detail-facts { display: grid; grid-template-columns: max-content 1fr; gap: 0.35rem 1.2rem; margin-top: 0.4rem; }
+.detail-facts dt { color: var(--muted); font-size: 0.86rem; }
+.detail-facts dd { font-weight: 500; }
+.detail-actions { display: flex; gap: 0.6rem; flex-wrap: wrap; margin-top: 0.5rem; }
+.detail-section { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-lg); padding: 1.1rem 1.3rem; display: flex; flex-direction: column; gap: 0.7rem; }
+.detail-section h2 { font-size: 1.05rem; }
+.detail-description { white-space: pre-line; line-height: 1.65; font-family: var(--font-read); }
+.chapter-rows { list-style: none; display: flex; flex-direction: column; }
+.chapter-row { display: flex; align-items: center; gap: 0.9rem; padding: 0.6rem 0.2rem; border-bottom: 1px solid var(--border); }
+.chapter-row:last-child { border-bottom: 0; }
+.chapter-row.current { background: var(--accent-soft); border-radius: var(--radius); padding-inline: 0.6rem; }
+.chapter-number { min-width: 1.8rem; text-align: right; color: var(--muted); font-variant-numeric: tabular-nums; }
+.chapter-info { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.chapter-title { font-weight: 500; word-break: break-word; }
+@media (max-width: 640px) { .detail-hero { grid-template-columns: 1fr; } .detail-cover { max-width: 220px; } }
+
+/* ---------- Chuông thông báo (S14) ---------- */
+.topbar { position: sticky; top: 0; z-index: 40; display: flex; justify-content: flex-end; padding: 0.6rem clamp(1rem, 3.5vw, 2.75rem) 0; pointer-events: none; }
+.topbar > * { pointer-events: auto; }
+.bell { position: relative; }
+.bell-button { position: relative; width: 2.5rem; height: 2.5rem; display: grid; place-items: center; border-radius: 999px; background: var(--surface); border: 1px solid var(--border); color: var(--text-2); cursor: pointer; box-shadow: var(--shadow); }
+.bell-button:hover { color: var(--text); background: var(--surface-3); }
+.bell-badge { position: absolute; top: -0.3rem; right: -0.3rem; min-width: 1.25rem; height: 1.25rem; padding: 0 0.3rem; border-radius: 999px; background: var(--danger); color: #fff; font-size: 0.7rem; font-weight: 700; display: grid; place-items: center; }
+.bell-menu { position: absolute; right: 0; top: calc(100% + 0.5rem); width: min(380px, calc(100vw - 2rem)); max-height: min(70vh, 520px); overflow-y: auto; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-lg); box-shadow: var(--shadow); }
+.bell-head { display: flex; justify-content: space-between; align-items: center; gap: 0.5rem; padding: 0.7rem 1rem; border-bottom: 1px solid var(--border); }
+.bell-empty { padding: 1.2rem 1rem; color: var(--muted); font-size: 0.9rem; }
+.bell-list { list-style: none; }
+.bell-item { width: 100%; display: flex; align-items: flex-start; gap: 0.7rem; padding: 0.7rem 1rem; text-align: left; border-bottom: 1px solid var(--border); background: none; color: inherit; cursor: pointer; }
+.bell-item:hover { background: var(--surface-3); }
+.bell-item.unread { background: var(--accent-soft); }
+.bell-icon { color: var(--accent); padding-top: 0.15rem; }
+.bell-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 0.1rem; }
+.bell-title { font-weight: 600; font-size: 0.9rem; }
+.bell-body { font-size: 0.86rem; color: var(--text-2); word-break: break-word; }
+.bell-dot { width: 0.55rem; height: 0.55rem; border-radius: 999px; background: var(--danger); margin-top: 0.4rem; flex: none; }
+@media (max-width: 860px) { .topbar { padding-top: 0.5rem; } }
+
+/* ---------- Mục tiêu, đánh giá, bộ sưu tập (S15) ---------- */
+.goal-row { display: flex; flex-wrap: wrap; align-items: center; gap: 0.75rem 1.5rem; }
+.goal-bar { height: 0.7rem; border-radius: 999px; background: var(--surface-3); overflow: hidden; }
+.goal-bar > span { display: block; height: 100%; background: var(--accent); border-radius: 999px; transition: width 0.4s; }
+.goal-subtitle { font-size: 0.95rem; display: flex; align-items: center; gap: 0.4rem; margin-top: 0.4rem; }
+.badge-grid { list-style: none; display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 0.6rem; }
+.badge { display: flex; flex-direction: column; align-items: center; gap: 0.15rem; padding: 0.7rem 0.4rem; border: 1px solid var(--border); border-radius: var(--radius); text-align: center; font-size: 0.82rem; opacity: 0.6; }
+.badge.earned { opacity: 1; border-color: var(--accent); background: var(--accent-soft); }
+.badge-icon { color: var(--accent); }
+.badge-name { font-weight: 600; }
+.stars { display: inline-flex; gap: 1px; vertical-align: middle; color: var(--muted); }
+.stars .on { color: var(--accent); fill: var(--accent); }
+.star-input { display: flex; gap: 0.2rem; }
+.star-input button { background: none; border: 0; padding: 0.1rem; cursor: pointer; color: var(--muted); }
+.star-input button.on { color: var(--accent); }
+.star-input button.on svg { fill: var(--accent); }
+.review-form { display: flex; flex-direction: column; gap: 0.5rem; }
+.review-list { list-style: none; display: flex; flex-direction: column; }
+.review-item { padding: 0.6rem 0; border-bottom: 1px solid var(--border); display: flex; flex-direction: column; gap: 0.2rem; align-items: flex-start; }
+.review-item:last-child { border-bottom: 0; }
+.review-item p { white-space: pre-line; }
+.collection-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 0.9rem; }
+.collection-card { display: flex; flex-direction: column; gap: 0.3rem; text-align: left; padding: 0.6rem; border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface); cursor: pointer; color: inherit; }
+.collection-card:hover { border-color: var(--accent); }
+.collage { display: grid; grid-template-columns: 1fr 1fr; gap: 2px; aspect-ratio: 4 / 3; border-radius: var(--radius); overflow: hidden; background: var(--surface-3); place-items: center; color: var(--muted); }
+.collage img { width: 100%; height: 100%; object-fit: cover; }
+.collection-name { font-weight: 600; word-break: break-word; }

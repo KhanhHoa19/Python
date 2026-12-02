@@ -1,6 +1,6 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { ImagePlus } from 'lucide-react';
-import { replaceCover, updateBook } from '../../api/booksApi.ts';
+import { fetchBookDetail, replaceCover, updateBook } from '../../api/booksApi.ts';
 import { useApp } from '../../context/AppContext.tsx';
 import { MAX_TITLE_LENGTH, checkBookTitle } from '../../lib/books.ts';
 import { Book } from '../../types/book.ts';
@@ -15,11 +15,24 @@ interface EditBookDialogProps {
   onSaved: (book: Book) => void;
 }
 
-/** S01 – Sửa thông tin tài liệu: tên, tác giả, thể loại và ảnh bìa. */
+/** S01 – Sửa thông tin tài liệu: tên, tác giả, mô tả, thể loại và ảnh bìa. */
 export const EditBookDialog: React.FC<EditBookDialogProps> = ({ book, onClose, onSaved }) => {
   const { categories } = useApp();
   const [title, setTitle] = useState(book.title);
   const [author, setAuthor] = useState(book.author ?? '');
+  const [description, setDescription] = useState(book.description ?? '');
+  // A shelf or catalogue card has no description: load the saved one, so it is shown and never overwritten by accident.
+  const [original, setOriginal] = useState<string | null>(book.description ?? null);
+  useEffect(() => {
+    if (book.description !== undefined) return;
+    let alive = true;
+    void fetchBookDetail(book.id).then((full) => {
+      if (!alive) return;
+      setOriginal(full.description ?? '');
+      setDescription((typed) => typed || full.description || '');
+    }).catch(() => setOriginal(''));
+    return () => { alive = false; };
+  }, [book.id, book.description]);
   const [categoryId, setCategoryId] = useState<number | null>(book.category?.id ?? null);
   const [cover, setCover] = useState<File | null>(null);
   const [preview, setPreview] = useState<string | null>(null);
@@ -43,9 +56,10 @@ export const EditBookDialog: React.FC<EditBookDialogProps> = ({ book, onClose, o
     event.preventDefault();
     const check = checkBookTitle(title);
     if (!check.ok) return setError(check.error);
-    const changes: { title?: string; author?: string; category_id?: number | null } = {};
+    const changes: { title?: string; author?: string; description?: string; category_id?: number | null } = {};
     if (check.title !== book.title) changes.title = check.title;
     if (author.trim() !== (book.author ?? '').trim()) changes.author = author.trim();
+    if (original !== null && description.trim() !== original.trim()) changes.description = description.trim();
     if (categoryId !== (book.category?.id ?? null)) changes.category_id = categoryId;
     if (!cover && Object.keys(changes).length === 0) return onClose(); // nothing to change
     setBusy(true);
@@ -77,6 +91,10 @@ export const EditBookDialog: React.FC<EditBookDialogProps> = ({ book, onClose, o
             <div className="form-group">
               <label htmlFor="edit-author">Tác giả</label>
               <input id="edit-author" value={author} maxLength={MAX_TITLE_LENGTH} onChange={(e) => setAuthor(e.target.value)} />
+            </div>
+            <div className="form-group">
+              <label htmlFor="edit-description">Mô tả tác phẩm</label>
+              <textarea id="edit-description" rows={5} maxLength={5000} value={description} onChange={(e) => setDescription(e.target.value)} placeholder="Giới thiệu ngắn về tác phẩm (hiện ở trang chi tiết sách)" />
             </div>
             <div className="form-group">
               <label htmlFor="edit-category">Thể loại</label>

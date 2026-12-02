@@ -14,6 +14,7 @@ from ui.common import AppContext, error_text
 from ui.dialogs import (
     AmbientDialog,
     BookPickerDialog,
+    BookSearchDialog,
     ChapterListDialog,
     NoteDialog,
     SleepTimerDialog,
@@ -92,6 +93,7 @@ class ReaderTab(ctk.CTkFrame):
         self.note_btn = ctk.CTkButton(note_row, text="📝 Trích đoạn đã chọn", state="disabled", command=self._note,
                                       **theme.SECONDARY)
         self.note_btn.pack(side="left")
+        ctk.CTkButton(note_row, text="🔍 Tìm trong sách", command=self._search, **theme.SECONDARY).pack(side="left", padx=(6, 0))
         self._saved_quote: dict[str, Any] | None = None
         self._tag_job: str | None = None
 
@@ -302,6 +304,13 @@ class ReaderTab(ctk.CTkFrame):
         ChapterListDialog(
             self, self.ctx, book.chapters, current["chapter_index"] if current else None,
             on_pick=lambda chapter: self.ctx.reader.jump(chapter["start_sentence_index"], autoplay=True))
+
+    def _search(self) -> None:
+        book = self.ctx.reader.book
+        if not book:
+            self.ctx.app.toast("Chưa chọn tài liệu.")
+            return
+        BookSearchDialog(self, self.ctx, book.book_id, on_pick=lambda hit: self.ctx.reader.jump(hit["sentence_index"], autoplay=True))
 
     def refresh_ambient(self) -> None:
         """Highlight the button while a background sound is chosen."""

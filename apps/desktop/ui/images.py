@@ -46,16 +46,26 @@ class CoverCache:
 class CoverView(ctk.CTkFrame):
     """A fixed-size cover: coloured placeholder first, then the book's image (if it has one)."""
 
-    def __init__(self, master: tk.Misc, ctx: Any, title: str, url: str | None, size: tuple[int, int] = (84, 112)):
+    def __init__(self, master: tk.Misc, ctx: Any, title: str, url: str | None, size: tuple[int, int] = (84, 112),
+                 command: Any = None):
         super().__init__(master, width=size[0], height=size[1], corner_radius=10, fg_color=cover_color(title))
+        self._command = command  # a click on the cover (frame or image) calls it
         self.grid_propagate(False)
         self.pack_propagate(False)
         self.size = size
         self.label = ctk.CTkLabel(self, text=cover_initials(title), text_color="#ffffff",
                                   font=theme.font(max(12, size[0] // 3), "bold", serif=True))
         self.label.place(relx=0.5, rely=0.5, anchor="center")
+        self._make_clickable()
         if url:
             ctx.covers.fetch(ctx, url, lambda: self._show(ctx, url))
+
+    def _make_clickable(self) -> None:
+        if self._command is None:
+            return
+        for widget in (self, self.label):
+            widget.bind("<Button-1>", lambda _e: self._command())
+            widget.configure(cursor="hand2")
 
     def _show(self, ctx: Any, url: str) -> None:
         if not self.winfo_exists():  # the list was redrawn while the image was downloading
@@ -64,3 +74,4 @@ class CoverView(ctk.CTkFrame):
         self.label = ctk.CTkLabel(self, text="", image=ctx.covers.image(url, self.size), width=self.size[0],
                                   height=self.size[1], fg_color="transparent", corner_radius=0)
         self.label.pack()
+        self._make_clickable()

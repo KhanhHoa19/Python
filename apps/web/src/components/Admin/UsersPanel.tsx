@@ -16,16 +16,15 @@ export const UsersPanel: React.FC<{ active: boolean }> = ({ active }) => {
   if (users.error) return <ErrorState message={users.error} onRetry={users.reload} />;
   return (
     <>
-      <p className="muted">Chỉ xem. Quản trị viên không đọc được sách hay ghi chú riêng của người dùng.</p>
+      <p className="muted">Chỉ xem. Quản trị viên không đọc được sách hay ghi chú riêng của người dùng. {users.data?.users.length ?? 0} người dùng · {users.data?.admin_count ?? 0} tài khoản quản trị.</p>
       <div className="table-wrap">
         <table className="data-table">
-          <thead><tr><th>Tài khoản</th><th>Họ tên</th><th>Vai trò</th><th>Ngày tạo</th><th>Sách</th><th>Giọng</th></tr></thead>
+          <thead><tr><th>Tài khoản</th><th>Họ tên</th><th>Ngày tạo</th><th>Sách</th><th>Giọng</th></tr></thead>
           <tbody>
-            {(users.data ?? []).map((u) => (
+            {(users.data?.users ?? []).map((u) => (
               <tr key={u.id}>
                 <td>{u.username}</td>
                 <td>{u.full_name}</td>
-                <td><span className={`role-badge ${u.role}`}>{u.role === 'admin' ? 'Admin' : 'Member'}</span></td>
                 <td>{day(u.created_at)}</td>
                 <td>{u.book_count}</td>
                 <td>{u.voice_count}</td>

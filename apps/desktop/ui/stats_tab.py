@@ -11,18 +11,18 @@ from matplotlib.figure import Figure
 
 from ui import theme
 from ui.common import AppContext, error_text
+from ui.goals_view import GoalsView
 from ui.viewmodels import format_minutes, format_number
 
 _RANGES = {"7 ngày": 7, "30 ngày": 30, "Tất cả": 365}
 _WEEKDAYS = ("T2", "T3", "T4", "T5", "T6", "T7", "CN")
 
 
-class StatsTab(ctk.CTkFrame):
+class StatsTab(ctk.CTkScrollableFrame):  # scrolls: the goals panel plus the charts are taller than the window
     def __init__(self, master: tk.Misc, ctx: AppContext):
         super().__init__(master, fg_color="transparent")
         self.ctx = ctx
         self.columnconfigure(0, weight=1)
-        self.rowconfigure(4, weight=1)
 
         header = ctk.CTkFrame(self, fg_color="transparent")
         header.grid(row=0, column=0, sticky="ew", pady=(0, 12))
@@ -36,8 +36,10 @@ class StatsTab(ctk.CTkFrame):
         self.range_buttons.set("7 ngày")
         self.range_buttons.grid(row=0, column=1, sticky="e")
 
+        self.goals = GoalsView(self, ctx)
+        self.goals.grid(row=1, column=0, sticky="ew", pady=(0, 10))
         self.tiles_frame = ctk.CTkFrame(self, fg_color="transparent")
-        self.tiles_frame.grid(row=1, column=0, sticky="ew")
+        self.tiles_frame.grid(row=2, column=0, sticky="ew")
         self.tile_labels: dict[str, ctk.CTkLabel] = {}
         for col, (key, title) in enumerate((
             ("time", "Tổng thời gian"), ("words", "Tổng số từ"),
@@ -54,18 +56,19 @@ class StatsTab(ctk.CTkFrame):
 
         self.latency_label = ctk.CTkLabel(self, text="Độ trễ API: —", anchor="w", text_color=theme.MUTED,
                                           font=theme.font(12))
-        self.latency_label.grid(row=2, column=0, sticky="w", pady=8)
+        self.latency_label.grid(row=3, column=0, sticky="w", pady=8)
         self.message = ctk.CTkLabel(self, text="", text_color=theme.TEXT_2)
-        self.message.grid(row=3, column=0)
+        self.message.grid(row=4, column=0)
 
         self.figure = Figure(figsize=(9, 5), dpi=100, layout="constrained")
         self.canvas = FigureCanvasTkAgg(self.figure, master=self)
-        self.canvas.get_tk_widget().grid(row=4, column=0, sticky="nsew", pady=(0, 6))
+        self.canvas.get_tk_widget().grid(row=5, column=0, sticky="ew", pady=(0, 6))
         self._last: tuple[list[dict[str, Any]], list[dict[str, Any]]] | None = None
 
     def refresh(self) -> None:
         days = _RANGES[self.range_buttons.get()]
         self.message.configure(text="Đang tải…", text_color=theme.TEXT_2)
+        self.goals.refresh()
 
         def work() -> tuple[list[dict[str, Any]], dict[str, Any], list[dict[str, Any]]]:
             return (self.ctx.api.analytics_daily(days), self.ctx.api.analytics_metrics(days),

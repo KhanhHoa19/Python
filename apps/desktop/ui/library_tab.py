@@ -20,7 +20,6 @@ from ui.viewmodels import (
     format_datetime,
     format_number,
     pick_initial_tab,
-    play_label,
     progress_fraction,
 )
 
@@ -155,8 +154,8 @@ class LibraryTab(ctk.CTkFrame):
         status = (progress or {}).get("status", "unread")
         mine = book.get("is_mine", True)
 
-        CoverView(card, self.ctx, book["title"], book.get("cover_url")).grid(
-            row=0, column=0, rowspan=2, padx=14, pady=14)
+        CoverView(card, self.ctx, book["title"], book.get("cover_url"),
+                  command=lambda: self.ctx.app.open_book(book["id"])).grid(row=0, column=0, rowspan=2, padx=14, pady=14)
         info = ctk.CTkFrame(card, fg_color="transparent")
         info.grid(row=0, column=1, sticky="nsew", pady=(14, 0))
         info.columnconfigure(0, weight=1)
@@ -165,8 +164,10 @@ class LibraryTab(ctk.CTkFrame):
         if chips:
             ctk.CTkLabel(info, text=chips.upper(), anchor="w", text_color=theme.ACCENT, font=theme.font(10, "bold")).grid(
                 row=0, column=0, sticky="ew")
-        ctk.CTkLabel(info, text=book["title"], anchor="w", justify="left", wraplength=420,
-                     font=theme.font(16, "bold")).grid(row=1, column=0, sticky="ew")
+        title = ctk.CTkLabel(info, text=book["title"], anchor="w", justify="left", wraplength=420,
+                             font=theme.font(16, "bold"), cursor="hand2")
+        title.grid(row=1, column=0, sticky="ew")
+        title.bind("<Button-1>", lambda _e: self.ctx.app.open_book(book["id"]))
         author = book.get("author") if book.get("author") and book["author"] != "Unknown" else ""
         ctk.CTkLabel(info, anchor="w", text_color=theme.MUTED, font=theme.font(12),
                      text=" · ".join(filter(None, [author, f"{format_number(book['total_sentences'])} câu",
@@ -180,8 +181,8 @@ class LibraryTab(ctk.CTkFrame):
 
         actions = ctk.CTkFrame(card, fg_color="transparent")
         actions.grid(row=1, column=1, sticky="ew", pady=(0, 12))
-        ctk.CTkButton(actions, width=140, height=34, text=play_label(status),
-                      command=lambda: self.ctx.app.open_in_reader(book["id"], book["title"])).pack(side="left")
+        ctk.CTkButton(actions, width=140, height=34, text="Xem chi tiết",
+                      command=lambda: self.ctx.app.open_book(book["id"])).pack(side="left")
         favorite = bool((progress or {}).get("is_favorite"))
         buttons: list[tuple[str, Any, dict[str, Any]]] = [
             ("♥" if favorite else "♡", lambda: self._act(self.ctx.api.set_favorite, book["id"], not favorite),

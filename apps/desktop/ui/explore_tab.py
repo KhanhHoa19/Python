@@ -13,26 +13,31 @@ from ui.category_chips import CategoryChips
 from ui.common import AppContext, LatestRequest, error_text
 from ui.dialogs import UploadDialog
 from ui.images import CoverView
-from ui.viewmodels import EXPLORE_SORTS, format_duration, format_number
+from ui.viewmodels import EXPLORE_SORTS, format_duration, format_number, stars_text
 
 
 def book_card(parent: ctk.CTkFrame, ctx: AppContext, index: int, book: dict[str, Any],
-              on_listen: Callable[[dict[str, Any]], None], on_add: Callable[[dict[str, Any]], None]) -> None:
-    """A public book as a card (two per row): used by Khám phá and Gợi Ý. A book that carries `reasons` (Gợi Ý) also shows
-    why it was suggested and how long it takes."""
+              on_open: Callable[[dict[str, Any]], None], on_add: Callable[[dict[str, Any]], None]) -> None:
+    """A public book as a card (two per row): used by Khám phá and Gợi Ý. The cover, the title and the main button open
+    the book's detail page. A book that carries `reasons` (Gợi Ý) also shows why it was suggested and how long it takes."""
     card = ctk.CTkFrame(parent, border_width=1, border_color=theme.BORDER, corner_radius=16)
     card.grid(row=index // 2, column=index % 2, sticky="nsew", padx=6, pady=6)
     card.columnconfigure(1, weight=1)
-    CoverView(card, ctx, book["title"], book.get("cover_url"), size=(78, 104)).grid(row=0, column=0, rowspan=2, padx=12, pady=12)
+    CoverView(card, ctx, book["title"], book.get("cover_url"), size=(78, 104), command=lambda: on_open(book)).grid(row=0, column=0, rowspan=2, padx=12, pady=12)
     info = ctk.CTkFrame(card, fg_color="transparent")
     info.grid(row=0, column=1, sticky="nsew", pady=(12, 0))
     info.columnconfigure(0, weight=1)
     category = (book.get("category") or {}).get("name")
     if category:
         ctk.CTkLabel(info, text=category.upper(), anchor="w", text_color=theme.ACCENT, font=theme.font(10, "bold")).pack(fill="x")
-    ctk.CTkLabel(info, text=book["title"], anchor="w", justify="left", wraplength=230, font=theme.font(14, "bold")).pack(fill="x")
+    title = ctk.CTkLabel(info, text=book["title"], anchor="w", justify="left", wraplength=230, font=theme.font(14, "bold"), cursor="hand2")
+    title.pack(fill="x")
+    title.bind("<Button-1>", lambda _e: on_open(book))
     author = book.get("author") if book.get("author") and book["author"] != "Unknown" else "Sách hệ thống"
     ctk.CTkLabel(info, text=author, anchor="w", text_color=theme.MUTED, font=theme.font(12)).pack(fill="x")
+    if book.get("rating_count"):
+        ctk.CTkLabel(info, text=f"{stars_text(book['rating_average'])} {book['rating_average']} ({book['rating_count']})", anchor="w",
+                     text_color=theme.ACCENT, font=theme.font(11)).pack(fill="x")
     meta = f"{format_number(book['total_chapters'])} chương · {format_number(book['total_words'])} từ"
     if book.get("estimated_minutes"):
         meta += f" · {format_duration(book['estimated_minutes'])}"
@@ -42,7 +47,7 @@ def book_card(parent: ctk.CTkFrame, ctx: AppContext, index: int, book: dict[str,
                      font=theme.font(11)).pack(fill="x")
     actions = ctk.CTkFrame(card, fg_color="transparent")
     actions.grid(row=1, column=1, sticky="ew", pady=(0, 12))
-    ctk.CTkButton(actions, text="Nghe ngay", width=96, height=32, command=lambda: on_listen(book)).pack(side="left")
+    ctk.CTkButton(actions, text="Xem chi tiết", width=104, height=32, command=lambda: on_open(book)).pack(side="left")
     if book.get("on_shelf"):
         ctk.CTkLabel(actions, text="✓ Trong kệ", text_color=theme.SUCCESS, font=theme.font(12, "bold")).pack(side="left", padx=10)
     else:
@@ -135,24 +140,15 @@ class ExploreTab(ctk.CTkFrame):
     # -- one book -----------------------------------------------------------------------------------------
 
     def _card(self, index: int, book: dict[str, Any]) -> None:
-        book_card(self.list, self.ctx, index, book, on_listen=self._listen, on_add=self._add)
+        book_card(self.list, self.ctx, index, book, on_open=lambda b: self.ctx.app.open_book(b["id"]), on_add=self._add)
 
-    def _add(self, book: dict[str, Any], then_listen: bool = False) -> None:
+    def _add(self, book: dict[str, Any]) -> None:
         def done(_result: Any) -> None:
-            if then_listen:
-                self.ctx.app.open_in_reader(book["id"], book["title"])
-            else:
-                self.ctx.app.toast(f'Đã thêm "{book["title"]}" vào kệ.')
+            self.ctx.app.toast(f'Đã thêm "{book["title"]}" vào kệ.')
             self.refresh()
 
         self.ctx.ui.run_in_thread(lambda: self.ctx.api.add_to_shelf(book["id"]), done,
                                   lambda exc: self.ctx.app.show_error(error_text(exc)))
-
-    def _listen(self, book: dict[str, Any]) -> None:
-        if book.get("on_shelf"):
-            self.ctx.app.open_in_reader(book["id"], book["title"])
-        else:
-            self._add(book, then_listen=True)
 
     def _upload(self) -> None:
         def uploaded(result: dict[str, Any]) -> None:

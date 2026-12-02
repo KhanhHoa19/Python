@@ -5,7 +5,6 @@ from __future__ import annotations
 import tkinter as tk
 from collections.abc import Callable
 from pathlib import Path
-from tkinter import filedialog
 from typing import Any, ClassVar
 
 import customtkinter as ctk
@@ -13,7 +12,7 @@ import customtkinter as ctk
 import config
 from player.chapters import describe_chapter
 from player.sleep_timer import CUSTOM_MINUTES_MAX, MINUTE_PRESETS, parse_custom_minutes
-from ui import theme
+from ui import native_dialog, theme
 from ui.common import AppContext, ModalDialog, error_text
 from ui.images import CoverView
 from ui.viewmodels import (
@@ -41,7 +40,7 @@ def _label(master: tk.Misc, text: str, **kwargs: Any) -> ctk.CTkLabel:
 class UploadDialog(ModalDialog):
     def __init__(self, master: tk.Misc, ctx: AppContext, on_done: Callable[[dict[str, Any]], None],
                  default_public: bool = False):
-        super().__init__(master, "Thêm tài liệu", 520, 560)
+        super().__init__(master, "Thêm tài liệu", 520, 690)
         self.ctx, self.on_done = ctx, on_done
         self.path: Path | None = None
         self.cover: Path | None = None
@@ -63,13 +62,17 @@ class UploadDialog(ModalDialog):
         self.author_entry = ctk.CTkEntry(self)
         self.author_entry.grid(row=5, column=0, padx=20, sticky="ew")
 
-        _label(self, "Thể loại").grid(row=6, column=0, padx=20, pady=(10, 0), sticky="w")
+        _label(self, "Mô tả tác phẩm (không bắt buộc)").grid(row=6, column=0, padx=20, pady=(10, 0), sticky="w")
+        self.description_box = ctk.CTkTextbox(self, height=90, wrap="word")
+        self.description_box.grid(row=7, column=0, padx=20, sticky="ew")
+
+        _label(self, "Thể loại").grid(row=8, column=0, padx=20, pady=(10, 0), sticky="w")
         self.categories = ctx.app.categories
         self.category_box = ctk.CTkComboBox(self, values=["Khác (mặc định)"] + [c["name"] for c in self.categories], state="readonly")
         self.category_box.set("Khác (mặc định)")
-        self.category_box.grid(row=7, column=0, padx=20, sticky="ew")
+        self.category_box.grid(row=9, column=0, padx=20, sticky="ew")
         cover_row = ctk.CTkFrame(self, fg_color="transparent")
-        cover_row.grid(row=8, column=0, padx=20, pady=(10, 0), sticky="ew")
+        cover_row.grid(row=10, column=0, padx=20, pady=(10, 0), sticky="ew")
         cover_row.columnconfigure(0, weight=1)
         self.cover_label = _label(cover_row, "Ảnh bìa: tự tạo (PDF dùng trang đầu)", text_color=theme.MUTED)
         self.cover_label.grid(row=0, column=0, sticky="ew")
@@ -77,13 +80,13 @@ class UploadDialog(ModalDialog):
         self.public_var = tk.BooleanVar(value=default_public and ctx.user.get("role") == "admin")
         if ctx.user.get("role") == "admin":
             ctk.CTkCheckBox(self, text="Công khai cho mọi người (sách hệ thống, hiện trong Khám phá)",
-                            variable=self.public_var).grid(row=9, column=0, padx=20, pady=(12, 0), sticky="w")
+                            variable=self.public_var).grid(row=11, column=0, padx=20, pady=(12, 0), sticky="w")
 
         self.status = _label(self, "", text_color=_ERROR_COLOR, wraplength=470)
-        self.status.grid(row=10, column=0, padx=20, pady=(10, 0), sticky="w")
+        self.status.grid(row=12, column=0, padx=20, pady=(10, 0), sticky="w")
         self.progress = ctk.CTkProgressBar(self, mode="indeterminate")
         buttons = ctk.CTkFrame(self, fg_color="transparent")
-        buttons.grid(row=12, column=0, padx=20, pady=16, sticky="e")
+        buttons.grid(row=14, column=0, padx=20, pady=16, sticky="e")
         self.cancel_btn = ctk.CTkButton(buttons, text="Hủy", width=90, **theme.SECONDARY, command=self.close)
         self.cancel_btn.pack(side="left", padx=(0, 8))
         self.upload_btn = ctk.CTkButton(buttons, text="Tải lên", width=110, state="disabled", command=self._upload)
@@ -127,12 +130,13 @@ class UploadDialog(ModalDialog):
             return
         self.upload_btn.configure(state="disabled")
         self.status.configure(text="Đang tải lên và tách câu…", text_color=theme.TEXT_2)
-        self.progress.grid(row=11, column=0, padx=20, sticky="ew")
+        self.progress.grid(row=13, column=0, padx=20, sticky="ew")
         self.progress.start()
         path, title, author = self.path, self.title_entry.get().strip(), self.author_entry.get().strip()
+        description = self.description_box.get("1.0", "end").strip()
         category_id, cover, is_public = self._category_id(), self.cover, bool(self.public_var.get())
         self.ctx.ui.run_in_thread(
-            lambda: self.ctx.api.ingest_book(path, title, author, category_id, cover, is_public),
+            lambda: self.ctx.api.ingest_book(path, title, author, category_id, cover, is_public, description),
             self.guard(self._done), self.guard(self._failed),
         )
 
@@ -148,6 +152,61 @@ class UploadDialog(ModalDialog):
             message = "Không đọc được chữ. Có thể đây là PDF scan (chưa hỗ trợ OCR)."
         self.status.configure(text=message, text_color=_ERROR_COLOR)
         self.upload_btn.configure(state="normal")
+
+
+class AddChapterDialog(ModalDialog):
+    """S13 – Thêm chương: the text of a file becomes the book's new last chapter; followers of the book are told."""
+
+    def __init__(self, master: tk.Misc, ctx: AppContext, book: dict[str, Any], on_done: Callable[[dict[str, Any]], None]):
+        super().__init__(master, "Thêm chương", 480, 330)
+        self.ctx, self.book, self.on_done = ctx, book, on_done
+        self.path: Path | None = None
+        self.columnconfigure(0, weight=1)
+        _label(self, f"Thêm vào: {book['title']}", wraplength=430, font=theme.font(13, "bold")).grid(row=0, column=0, padx=20, pady=(20, 8), sticky="w")
+        _label(self, "Tên chương (không bắt buộc)").grid(row=1, column=0, padx=20, sticky="w")
+        self.title_entry = ctk.CTkEntry(self, placeholder_text=f"Chương {book['total_chapters'] + 1}")
+        self.title_entry.grid(row=2, column=0, padx=20, sticky="ew")
+        row = ctk.CTkFrame(self, fg_color="transparent")
+        row.grid(row=3, column=0, padx=20, pady=(12, 0), sticky="ew")
+        row.columnconfigure(0, weight=1)
+        self.file_label = _label(row, "Chưa chọn tệp (.txt, .md, .pdf, .docx)", text_color=theme.MUTED, wraplength=300)
+        self.file_label.grid(row=0, column=0, sticky="w")
+        ctk.CTkButton(row, text="Chọn tệp…", width=110, command=self._choose, **theme.SECONDARY).grid(row=0, column=1)
+        self.status = _label(self, "", text_color=_ERROR_COLOR, wraplength=430)
+        self.status.grid(row=4, column=0, padx=20, pady=(10, 0), sticky="w")
+        buttons = ctk.CTkFrame(self, fg_color="transparent")
+        buttons.grid(row=5, column=0, padx=20, pady=14, sticky="e")
+        ctk.CTkButton(buttons, text="Hủy", width=90, command=self.close, **theme.SECONDARY).pack(side="left", padx=(0, 8))
+        self.add_btn = ctk.CTkButton(buttons, text="Thêm chương", width=120, state="disabled", command=self._add)
+        self.add_btn.pack(side="left")
+
+    def _choose(self) -> None:
+        chosen = self.pick_file(title="Chọn nội dung chương", filetypes=[("Tài liệu", "*.pdf *.docx *.txt *.md"), ("Tất cả", "*.*")])
+        if not chosen:
+            return
+        self.path = Path(chosen)
+        self.file_label.configure(text=self.path.name, text_color=theme.TEXT)
+        self.add_btn.configure(state="normal")
+        self.status.configure(text="")
+
+    def _add(self) -> None:
+        if not self.path:
+            return
+        if self.path.stat().st_size > 10 * 1024 * 1024:
+            self.status.configure(text="File vượt quá 10 MB.")
+            return
+        self.add_btn.configure(state="disabled")
+        self.status.configure(text="Đang thêm chương…", text_color=theme.TEXT_2)
+        path, title = self.path, self.title_entry.get().strip()
+        self.ctx.ui.run_in_thread(lambda: self.ctx.api.add_chapter(self.book["id"], path, title), self.guard(self._done), self.guard(self._failed))
+
+    def _done(self, chapter: dict[str, Any]) -> None:
+        self.on_done(chapter)
+        self.close()
+
+    def _failed(self, exc: Exception) -> None:
+        self.status.configure(text=error_text(exc), text_color=_ERROR_COLOR)
+        self.add_btn.configure(state="normal")
 
 
 # ============================================================ S04 – Thêm giọng (Kho Giọng Đọc) · S11 – Quản trị
@@ -565,7 +624,7 @@ class EditBookDialog(ModalDialog):
 
     def __init__(self, master: tk.Misc, ctx: AppContext, book: dict[str, Any],
                  on_saved: Callable[[dict[str, Any]], None]):
-        super().__init__(master, "Sửa thông tin tài liệu", 480, 450)
+        super().__init__(master, "Sửa thông tin tài liệu", 520, 640)
         self.ctx, self.book, self.on_saved = ctx, book, on_saved
         self.cover: Path | None = None
         self.columnconfigure(0, weight=1)
@@ -578,27 +637,41 @@ class EditBookDialog(ModalDialog):
         self.author_entry = ctk.CTkEntry(self)
         self.author_entry.insert(0, book.get("author") or "")
         self.author_entry.grid(row=3, column=0, padx=20, sticky="ew")
-        _label(self, "Thể loại").grid(row=4, column=0, padx=20, pady=(12, 0), sticky="w")
+        _label(self, "Mô tả tác phẩm").grid(row=4, column=0, padx=20, pady=(12, 0), sticky="w")
+        self.description_box = ctk.CTkTextbox(self, height=110, wrap="word")
+        self.description_box.grid(row=5, column=0, padx=20, sticky="ew")
+        # A card from a list carries no description: load the saved one, so it is shown and never overwritten by accident.
+        self._original: str | None = book.get("description")
+        if self._original is not None:
+            self.description_box.insert("1.0", self._original)
+        else:
+            ctx.ui.run_in_thread(lambda: ctx.api.get_book(book["id"]), self.guard(self._description_loaded), lambda _e: None)
+        _label(self, "Thể loại").grid(row=6, column=0, padx=20, pady=(12, 0), sticky="w")
         self.categories = ctx.app.categories
         names = ["(Chưa phân loại)"] + [c["name"] for c in self.categories]
         self.category_box = ctk.CTkComboBox(self, values=names, state="readonly")
         self.category_box.set((book.get("category") or {}).get("name") or names[0])
-        self.category_box.grid(row=5, column=0, padx=20, sticky="ew")
+        self.category_box.grid(row=7, column=0, padx=20, sticky="ew")
         cover_row = ctk.CTkFrame(self, fg_color="transparent")
-        cover_row.grid(row=6, column=0, padx=20, pady=(12, 0), sticky="ew")
+        cover_row.grid(row=8, column=0, padx=20, pady=(12, 0), sticky="ew")
         cover_row.columnconfigure(1, weight=1)
         CoverView(cover_row, ctx, book["title"], book.get("cover_url"), size=(60, 80)).grid(row=0, column=0, padx=(0, 12))
         self.cover_label = _label(cover_row, "Ảnh bìa hiện tại", text_color=theme.MUTED)
         self.cover_label.grid(row=0, column=1, sticky="w")
         ctk.CTkButton(cover_row, text="Đổi ảnh bìa…", width=120, command=self._choose_cover, **theme.SECONDARY).grid(row=0, column=2)
         self.status = _label(self, "", text_color=_ERROR_COLOR, wraplength=430)
-        self.status.grid(row=7, column=0, padx=20, pady=(10, 0), sticky="w")
+        self.status.grid(row=9, column=0, padx=20, pady=(10, 0), sticky="w")
         buttons = ctk.CTkFrame(self, fg_color="transparent")
-        buttons.grid(row=8, column=0, padx=20, pady=14, sticky="e")
+        buttons.grid(row=10, column=0, padx=20, pady=14, sticky="e")
         ctk.CTkButton(buttons, text="Hủy", width=90, **theme.SECONDARY, command=self.close).pack(side="left", padx=(0, 8))
         self.save_btn = ctk.CTkButton(buttons, text="Lưu", width=100, command=self._save)
         self.save_btn.pack(side="left")
         self.after(200, lambda: (self.entry.focus_set(), self.entry.select_range(0, "end")))
+
+    def _description_loaded(self, full: dict[str, Any]) -> None:
+        self._original = full.get("description") or ""
+        if not self.description_box.get("1.0", "end").strip():
+            self.description_box.insert("1.0", self._original)
 
     def _choose_cover(self) -> None:
         chosen = self.pick_file(title="Chọn ảnh bìa",
@@ -620,6 +693,9 @@ class EditBookDialog(ModalDialog):
             return
         category_id = next((c["id"] for c in self.categories if c["name"] == self.category_box.get()), None)
         changes: dict[str, Any] = {}
+        description = self.description_box.get("1.0", "end").strip()
+        if self._original is not None and description != self._original.strip():
+            changes["description"] = description
         if title != self.book["title"]:
             changes["title"] = title
         author = " ".join(self.author_entry.get().split())
@@ -815,8 +891,7 @@ class ExportDialog(ModalDialog):
 
     def _save_file(self) -> None:
         name = getattr(self, "file_name", "audiobook.wav")
-        target = filedialog.asksaveasfilename(
-            parent=self, initialfile=name, defaultextension=Path(name).suffix)
+        target = native_dialog.save_file(self, name, Path(name).suffix)
         self.after(50, self._regain)  # the keyboard and the grab come back to this dialog
         if not target or not self.job_id:
             return
@@ -1057,3 +1132,161 @@ class ChapterListDialog(ModalDialog):
                     widget.bind("<Leave>", lambda _e, f=item: f.configure(fg_color="transparent"))
         ctk.CTkButton(self, text="Đóng", width=90, command=self.close, **theme.SECONDARY).grid(
             row=1, column=0, padx=16, pady=(4, 14), sticky="e")
+
+
+# ============================================================ Tìm trong sách · Bộ sưu tập
+
+
+class BookSearchDialog(ModalDialog):
+    """Tìm trong sách: type a word, see the sentences that contain it (accents ignored), pick one to listen from there."""
+
+    def __init__(self, master: tk.Misc, ctx: AppContext, book_id: int, on_pick: Callable[[dict[str, Any]], None]):
+        super().__init__(master, "Tìm trong sách", 620, 560)
+        self.ctx, self.book_id, self.on_pick = ctx, book_id, on_pick
+        self._job: str | None = None
+        self.columnconfigure(0, weight=1)
+        self.rowconfigure(2, weight=1)
+        self.entry = ctk.CTkEntry(self, placeholder_text="Gõ từ hoặc cụm từ (không cần dấu)…")
+        self.entry.grid(row=0, column=0, padx=16, pady=(16, 4), sticky="ew")
+        self.entry.bind("<KeyRelease>", lambda _e: self._typed())
+        self.status = _label(self, "Gõ ít nhất 2 ký tự.", text_color=theme.MUTED, wraplength=560)
+        self.status.grid(row=1, column=0, padx=18, sticky="w")
+        self.results = ctk.CTkScrollableFrame(self, fg_color="transparent")
+        self.results.grid(row=2, column=0, padx=12, pady=6, sticky="nsew")
+        self.results.columnconfigure(0, weight=1)
+        ctk.CTkButton(self, text="Đóng", width=90, command=self.close, **theme.SECONDARY).grid(row=3, column=0, padx=16, pady=(4, 14), sticky="e")
+        self.after(200, self.entry.focus_set)
+
+    def _typed(self) -> None:
+        if self._job:
+            self.after_cancel(self._job)
+        self._job = self.after(300, self._search)
+
+    def _search(self) -> None:
+        self._job = None
+        query = self.entry.get().strip()
+        if len(query) < 2:
+            self._show([], "Gõ ít nhất 2 ký tự.", False)
+            return
+        self.ctx.ui.run_in_thread(lambda: self.ctx.api.search_in_book(self.book_id, query), self.guard(self._found),
+                                  self.guard(lambda exc: self.status.configure(text=error_text(exc), text_color=_ERROR_COLOR)))
+
+    def _found(self, result: dict[str, Any]) -> None:
+        hits = result["hits"]
+        note = f"Không có câu nào chứa “{result['query']}”." if not hits else ("Còn nhiều kết quả nữa. Gõ cụ thể hơn để thu hẹp." if result["has_more"] else f"{len(hits)} kết quả.")
+        self._show(hits, note, True)
+
+    def _show(self, hits: list[dict[str, Any]], note: str, _searched: bool) -> None:
+        self.status.configure(text=note, text_color=theme.MUTED)
+        for child in self.results.winfo_children():
+            child.destroy()
+        for row, hit in enumerate(hits):
+            item = ctk.CTkFrame(self.results, corner_radius=10, fg_color="transparent", cursor="hand2")
+            item.grid(row=row, column=0, sticky="ew", pady=2)
+            text = ctk.CTkLabel(item, text=hit["text"], anchor="w", justify="left", wraplength=540, font=theme.font(13))
+            text.pack(fill="x", padx=12, pady=(8, 0))
+            meta = ctk.CTkLabel(item, text=f"{hit['chapter_title']} · câu {hit['sentence_index'] + 1}", anchor="w", text_color=theme.MUTED, font=theme.font(11))
+            meta.pack(fill="x", padx=12, pady=(0, 8))
+            for widget in (item, text, meta):
+                widget.bind("<Button-1>", lambda _e, h=hit: (self.on_pick(h), self.close()))
+                widget.bind("<Enter>", lambda _e, f=item: f.configure(fg_color=theme.SURFACE_2))
+                widget.bind("<Leave>", lambda _e, f=item: f.configure(fg_color="transparent"))
+
+
+class CollectionDialog(ModalDialog):
+    """Tạo hoặc sửa một bộ sưu tập (tên và mô tả)."""
+
+    def __init__(self, master: tk.Misc, ctx: AppContext, existing: dict[str, Any] | None, on_saved: Callable[[str], None]):
+        super().__init__(master, "Sửa bộ sưu tập" if existing else "Tạo bộ sưu tập", 460, 340)
+        self.ctx, self.existing, self.on_saved = ctx, existing, on_saved
+        self.columnconfigure(0, weight=1)
+        _label(self, "Tên").grid(row=0, column=0, padx=20, pady=(20, 0), sticky="w")
+        self.name_entry = ctk.CTkEntry(self)
+        self.name_entry.insert(0, existing["name"] if existing else "")
+        self.name_entry.grid(row=1, column=0, padx=20, sticky="ew")
+        _label(self, "Mô tả (không bắt buộc)").grid(row=2, column=0, padx=20, pady=(12, 0), sticky="w")
+        self.description_box = ctk.CTkTextbox(self, height=80, wrap="word")
+        self.description_box.insert("1.0", existing["description"] if existing else "")
+        self.description_box.grid(row=3, column=0, padx=20, sticky="ew")
+        self.status = _label(self, "", text_color=_ERROR_COLOR, wraplength=400)
+        self.status.grid(row=4, column=0, padx=20, pady=(8, 0), sticky="w")
+        buttons = ctk.CTkFrame(self, fg_color="transparent")
+        buttons.grid(row=5, column=0, padx=20, pady=12, sticky="e")
+        ctk.CTkButton(buttons, text="Hủy", width=90, command=self.close, **theme.SECONDARY).pack(side="left", padx=(0, 8))
+        self.save_btn = ctk.CTkButton(buttons, text="Lưu", width=100, command=self._save)
+        self.save_btn.pack(side="left")
+        self.after(200, self.name_entry.focus_set)
+
+    def _save(self) -> None:
+        name, description = " ".join(self.name_entry.get().split()), self.description_box.get("1.0", "end").strip()
+        if not name:
+            self.status.configure(text="Hãy nhập tên.")
+            return
+        self.save_btn.configure(state="disabled")
+        api, existing = self.ctx.api, self.existing
+
+        def work() -> Any:
+            return api.update_collection(existing["id"], name, description) if existing else api.create_collection(name, description)
+
+        self.ctx.ui.run_in_thread(work, self.guard(lambda _r: (self.on_saved(name), self.close())),
+                                  self.guard(lambda exc: (self.status.configure(text=error_text(exc)), self.save_btn.configure(state="normal"))))
+
+
+class AddToCollectionDialog(ModalDialog):
+    """Thêm vào bộ sưu tập: toggle the collections that should hold the book, or start a new one."""
+
+    def __init__(self, master: tk.Misc, ctx: AppContext, book: dict[str, Any]):
+        super().__init__(master, "Thêm vào bộ sưu tập", 460, 520)
+        self.ctx, self.book = ctx, book
+        self.columnconfigure(0, weight=1)
+        self.rowconfigure(1, weight=1)
+        _label(self, book["title"], wraplength=420, font=theme.font(13, "bold")).grid(row=0, column=0, padx=20, pady=(16, 4), sticky="w")
+        self.listing = ctk.CTkScrollableFrame(self, fg_color="transparent")
+        self.listing.grid(row=1, column=0, padx=12, sticky="nsew")
+        self.listing.columnconfigure(0, weight=1)
+        new = ctk.CTkFrame(self, fg_color="transparent")
+        new.grid(row=2, column=0, padx=16, pady=8, sticky="ew")
+        new.columnconfigure(0, weight=1)
+        self.new_entry = ctk.CTkEntry(new, placeholder_text="Bộ sưu tập mới…")
+        self.new_entry.grid(row=0, column=0, sticky="ew", padx=(0, 6))
+        ctk.CTkButton(new, text="＋ Tạo", width=80, command=self._create, **theme.SECONDARY).grid(row=0, column=1)
+        ctk.CTkButton(self, text="Xong", width=90, command=self.close).grid(row=3, column=0, padx=16, pady=(0, 14), sticky="e")
+        self._load()
+
+    def _load(self) -> None:
+        self.ctx.ui.run_in_thread(lambda: self.ctx.api.collections(self.book["id"]), self.guard(self._show),
+                                  self.guard(lambda exc: self.ctx.app.show_error(error_text(exc))))
+
+    def _show(self, collections: list[dict[str, Any]]) -> None:
+        from ui.viewmodels import can_edit_collection
+
+        admin = self.ctx.user.get("role") == "admin"
+        mine = [c for c in collections if can_edit_collection(c, admin)]
+        for child in self.listing.winfo_children():
+            child.destroy()
+        if not mine:
+            _label(self.listing, "Bạn chưa có bộ sưu tập nào. Tạo bộ sưu tập đầu tiên ở dưới.", text_color=theme.MUTED, wraplength=380).grid(row=0, column=0, pady=20)
+        for row, collection in enumerate(mine):
+            on = collection["has_book"]
+            ctk.CTkButton(self.listing, anchor="w", height=36, text=f"{'✓ ' if on else '   '}{collection['name']}  ·  {collection['book_count']} sách",
+                          command=lambda c=collection: self._toggle(c), **(theme.ACCENT_SOFT_BUTTON if on else theme.GHOST)).grid(row=row, column=0, sticky="ew", pady=1)
+
+    def _toggle(self, collection: dict[str, Any]) -> None:
+        api, book_id = self.ctx.api, self.book["id"]
+        had = collection["has_book"]
+        self.ctx.ui.run_in_thread(
+            lambda: api.remove_from_collection(collection["id"], book_id) if had else api.add_to_collection(collection["id"], book_id),
+            self.guard(lambda _r: (self.ctx.app.toast(("Đã bỏ khỏi" if had else "Đã thêm vào") + f' "{collection["name"]}".'), self._load())),
+            self.guard(lambda exc: self.ctx.app.show_error(error_text(exc))))
+
+    def _create(self) -> None:
+        name = " ".join(self.new_entry.get().split())
+        if not name:
+            return
+        api, book_id = self.ctx.api, self.book["id"]
+
+        def work() -> None:
+            api.add_to_collection(api.create_collection(name)["id"], book_id)
+
+        self.ctx.ui.run_in_thread(work, self.guard(lambda _r: (self.new_entry.delete(0, "end"), self.ctx.app.toast(f'Đã tạo "{name}" và thêm sách.'), self._load())),
+                                  self.guard(lambda exc: self.ctx.app.show_error(error_text(exc))))

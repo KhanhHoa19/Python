@@ -117,6 +117,15 @@ class IngestionService:
         logger.info(f"Successfully cataloged '{book.title}' with {total_sentences} sentences and {total_words} words (ID: {book_id}).")
         return book
 
+    def append_chapter(self, book_id: int, file_path: str | Path, title: str | None = None) -> Chapter:
+        """Add the text of a file to an existing book as ONE new chapter (headings inside the file are not split)."""
+        content, _filename, _hash, headings = DocumentReader.load_with_headings(file_path)
+        parsed = split_into_chapters_and_sentences(content, max_clause_words=35, heading_hints=headings)
+        sentences = [s for chap in parsed for s in chap["sentences"]]
+        if not sentences:
+            raise ValueError("The file has no readable text.")
+        return self.book_repo.append_chapter(book_id, title or "", sentences)
+
     @staticmethod
     def _make_cover(
         file_path: str | Path, title: str, author: str, category: dict | None, uploaded: bytes | None

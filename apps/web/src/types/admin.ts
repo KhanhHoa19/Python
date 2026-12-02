@@ -30,6 +30,12 @@ export interface AdminVoices {
   default_voice: string;
 }
 
+/** Members only; administrators are just counted. */
+export interface AdminUsers {
+  users: AdminUser[];
+  admin_count: number;
+}
+
 export interface AdminUser {
   id: number;
   username: string;
@@ -38,4 +44,19 @@ export interface AdminUser {
   created_at: string | null;
   book_count: number;
   voice_count: number;
+}
+
+export interface Pronunciation {
+  id: number;
+  word: string;
+  spoken: string;
+}
+
+export interface SystemStats {
+  days: number;
+  totals: { members: number; admins: number; public_books: number; listeners: number; sessions: number; hours: number; words: number };
+  daily: { date: string; listeners: number; sessions: number; minutes: number; chars: number }[];
+  top_books: { book_id: number; title: string; author: string; category: string; minutes: number; listeners: number; sessions: number }[];
+  categories: { category: string; minutes: number; sessions: number }[];
+  tts: { total_calls: number; avg_latency_ms: number; p95_latency_ms: number; max_latency_ms: number; success_rate: number; chars_today: number; daily_char_limit: number };
 }

@@ -190,14 +190,11 @@ class RecommendTab(ctk.CTkFrame):
                                  "Chưa có sách phù hợp. Bạn đã có tất cả sách hệ thống trên kệ, hoặc quản trị viên chưa đăng thêm sách.")
         self._clear()
         for index, book in enumerate(self.books):
-            book_card(self.list, self.ctx, index, book, on_listen=lambda b: self._add(b, listen=True), on_add=self._add)
+            book_card(self.list, self.ctx, index, book, on_open=lambda b: self.ctx.app.open_book(b["id"]), on_add=self._add)
 
-    def _add(self, book: dict[str, Any], listen: bool = False) -> None:
+    def _add(self, book: dict[str, Any]) -> None:
         def done(_result: Any) -> None:
-            if listen:
-                self.ctx.app.open_in_reader(book["id"], book["title"])
-            else:
-                self.ctx.app.toast(f'Đã thêm "{book["title"]}" vào kệ.')
+            self.ctx.app.toast(f'Đã thêm "{book["title"]}" vào kệ.')
             self.refresh()
 
         self.ctx.ui.run_in_thread(lambda: self.ctx.api.add_to_shelf(book["id"]), done,

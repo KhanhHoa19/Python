@@ -15,6 +15,16 @@ export interface Book {
   category?: Category | null;
   /** Relative URL of the cover image, readable without a token. */
   cover_url?: string | null;
+  /** Written by whoever added the book (detail page only). */
+  description?: string;
+  /** At this reader's own listening speed (detail page only). */
+  estimated_minutes?: number;
+  /** This reader asked the bell to tell them about new chapters / new books by the author (detail page only). */
+  following_book?: boolean;
+  following_author?: boolean;
+  /** Stars: the average and how many readers rated (null until somebody does). */
+  rating_average?: number | null;
+  rating_count?: number;
   /** The signed-in user's progress; null when they never opened the book. */
   progress?: Progress | null;
 }

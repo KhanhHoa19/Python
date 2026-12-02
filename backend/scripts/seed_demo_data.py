@@ -13,7 +13,7 @@ from datetime import UTC, datetime, timedelta
 
 import httpx
 
-from scripts.demo_books import BOOKS, HISTORY, book_text
+from scripts.demo_books import BOOKS, DESCRIPTIONS, HISTORY, book_text
 
 
 def login(client: httpx.Client, username: str, password: str) -> httpx.Client:
@@ -49,6 +49,14 @@ def main() -> None:
         existing[book.title] = response.json()["book_id"]
         created += 1
     print(f"catalogue: {created} new book(s), {len(BOOKS)} in total")
+
+    described = 0
+    for title, text in DESCRIPTIONS.items():  # the description of a book the administrator has not written one for yet
+        book_id = existing.get(title)
+        if book_id and not admin.get(f"/api/books/{book_id}").json().get("description"):
+            admin.patch(f"/api/books/{book_id}", json={"description": text}).raise_for_status()
+            described += 1
+    print(f"descriptions: {described} written")
 
     for credential in args.demo:
         username, _, password = credential.partition("=")

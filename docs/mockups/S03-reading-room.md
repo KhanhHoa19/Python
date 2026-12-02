@@ -102,3 +102,6 @@ Hộp thoại **Hẹn giờ tắt**: `15 phút` · `30 phút` · `45 phút` · `
 - [ ] Tắt và mở lại, đọc tiếp đúng câu, giọng, tốc độ.
 - [ ] Bookmark đồng bộ giữa web và desktop.
 - [ ] Đủ 4 phím tắt nêu ở README.
+
+## Tìm trong sách
+Nút `Tìm trong sách` mở hộp thoại: gõ ≥ 2 ký tự (không cần dấu, không phân biệt hoa thường) → danh sách tối đa 30 câu chứa cụm đó, mỗi câu kèm tên chương và số câu; bấm một câu để **nghe từ câu đó**. `GET /api/books/{id}/search?q=&limit=`.

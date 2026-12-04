@@ -20,6 +20,7 @@ from player.audio_output import AudioOutput
 from player.chime import make_chime_wav
 from player.engine import EngineCallbacks, PlaybackEngine
 from player.sleep_timer import FADE_SECONDS, SleepTimer, chapter_end, fade_volume
+from player.speed import change_speed
 
 logger = logging.getLogger(__name__)
 
@@ -271,9 +272,12 @@ class ReaderController:
 
     def _fetch(self, index: int) -> tuple[bytes, str]:
         assert self.book is not None
+        speed = self.speed
         if self.character_voice:
-            return self.api.fetch_audio(self.book.book_id, index, self.speed, self.voice, self.character_voice)
-        return self.api.fetch_audio(self.book.book_id, index, self.speed, self.voice)
+            data, ext = self.api.fetch_audio(self.book.book_id, index, 1.0, self.voice, self.character_voice)
+        else:
+            data, ext = self.api.fetch_audio(self.book.book_id, index, 1.0, self.voice)
+        return change_speed(data, ext, speed)  # on this machine (in the fetch thread), like the web player
 
     def _on_start(self, index: int) -> None:
         self.index = index

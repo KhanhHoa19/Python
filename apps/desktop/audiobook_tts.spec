@@ -5,7 +5,7 @@
 from PyInstaller.utils.hooks import collect_data_files, collect_submodules
 
 datas = collect_data_files("customtkinter")  # its themes and fonts are data files, not Python modules
-hidden = collect_submodules("ui") + collect_submodules("player") + ["matplotlib.backends.backend_tkagg"]
+hidden = collect_submodules("ui") + collect_submodules("player") + ["matplotlib.backends.backend_tkagg", "pygame._sdl2.audio"]
 
 a = Analysis(
     ["main.py"],

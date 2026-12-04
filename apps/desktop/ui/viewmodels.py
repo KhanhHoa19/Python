@@ -268,3 +268,47 @@ def stars_text(value: float | None) -> str:
 def can_edit_collection(collection: dict[str, Any], is_admin: bool) -> bool:
     """A reader edits their own collections; an administrator edits the public ones."""
     return bool(collection.get("is_mine")) or (bool(collection.get("is_public")) and is_admin)
+
+
+# -- filters of the voice studio ("" means "all"; the same rules as the web app) ------------------------------
+
+_LANGUAGES = {"vi": "Tiếng Việt", "en": "Tiếng Anh", "fr": "Tiếng Pháp", "de": "Tiếng Đức", "es": "Tiếng Tây Ban Nha",
+              "ja": "Tiếng Nhật", "ko": "Tiếng Hàn", "zh": "Tiếng Trung"}
+_GENDERS = {"female": "Nữ", "male": "Nam", "neutral": "Trung tính"}
+
+
+def _voice_key(voice: dict[str, Any], field: str) -> str:
+    value = str(voice.get(field) or "")
+    if field == "language":
+        return value.replace("_", "-").split("-")[0].lower()
+    return value.lower() if field == "gender" else value
+
+
+def voice_filter_label(field: str, key: str) -> str:
+    if field == "language":
+        return _LANGUAGES.get(key, key.upper())
+    return _GENDERS.get(key, "") if field == "gender" else key
+
+
+def voice_filter_options(voices: list[dict[str, Any]], field: str) -> list[tuple[str, str]]:
+    """(value, label) of each choice a filter offers: only what these voices actually have."""
+    keys = {_voice_key(v, field) for v in voices} - {""}
+    options = [(k, voice_filter_label(field, k)) for k in keys]
+    return sorted((o for o in options if o[1]), key=lambda o: normalize_text(o[1]))
+
+
+def filter_voices(voices: list[dict[str, Any]], chosen: dict[str, str]) -> list[dict[str, Any]]:
+    """The voices that match every chosen filter ({"language": "vi", "gender": "", "style": ""})."""
+    return [v for v in voices if all(not value or _voice_key(v, field) == value for field, value in chosen.items())]
+
+
+def voice_detail(voice: dict[str, Any]) -> str:
+    """"Nữ · Tiếng Việt · Kể chuyện · …" under a voice's name."""
+    gender = voice_filter_label("gender", _voice_key(voice, "gender"))
+    language = voice_filter_label("language", _voice_key(voice, "language"))
+    return " · ".join(p for p in (gender, language, voice.get("style") or "", voice.get("description") or "") if p)
+
+
+def voices_for_picking(voices: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Own clones first, then Vietnamese voices, then the rest (each part keeps its order)."""
+    return sorted(voices, key=lambda v: 0 if v.get("is_custom") else 1 if _voice_key(v, "language") == "vi" else 2)

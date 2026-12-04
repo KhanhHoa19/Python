@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import tempfile
 import tkinter as tk
 from collections.abc import Callable
 from pathlib import Path
@@ -11,6 +12,7 @@ import customtkinter as ctk
 
 import config
 from player.chapters import describe_chapter
+from player.recorder import Recorder, RecorderError
 from player.sleep_timer import CUSTOM_MINUTES_MAX, MINUTE_PRESETS, parse_custom_minutes
 from ui import native_dialog, theme
 from ui.common import AppContext, ModalDialog, error_text
@@ -23,7 +25,10 @@ from ui.viewmodels import (
     describe_voice,
     format_number,
     usage_ratio,
+    voice_detail,
+    voices_for_picking,
 )
+from ui.voice_filter_bar import VoiceFilterBar
 
 _ERROR_COLOR = theme.DANGER
 _OK_COLOR = theme.SUCCESS
@@ -292,25 +297,62 @@ class CategoryDialog(ModalDialog):
         self.close()
 
 
+# A passage to read aloud while recording a sample (the same text as on the web).
+CLONE_SCRIPT = (
+    "Buổi sáng hôm ấy trời trong và gió nhẹ. Tôi mở cuốn sách yêu thích, pha một tách trà nóng rồi ngồi bên cửa sổ. "
+    "Bạn đã bao giờ tự hỏi vì sao một câu chuyện hay có thể khiến ta quên cả thời gian chưa? "
+    "Có lẽ vì mỗi trang giấy là một cánh cửa, và giọng đọc ấm áp sẽ dẫn ta bước qua. "
+    "Hãy đọc thật tự nhiên, rõ từng tiếng, như đang kể chuyện cho một người bạn thân."
+)
+_FROM_FILE, _FROM_MIC = "Chọn file", "Ghi âm"
+
+
 class CloneVoiceDialog(ModalDialog):
+    """S04 – "Thêm giọng mới": clone a voice from a sample, picked from disk or recorded here (needs consent)."""
+
     def __init__(self, master: tk.Misc, ctx: AppContext, on_created: Callable[[dict[str, Any]], None],
-                 sample_seconds: tuple[float, float] = (5, 15)):
-        super().__init__(master, "Thêm giọng mới", 520, 420)
+                 sample_seconds: tuple[float, float] = (5, 15), recorder: Recorder | None = None):
+        super().__init__(master, "Thêm giọng mới", 580, 620)
         self.ctx, self.on_created = ctx, on_created
-        self.sample: Path | None = None
+        self.low, self.high = sample_seconds
+        self.picked: Path | None = None
+        self.recorded: Path | None = None
+        self.recorder = recorder or Recorder()
+        self._tick_job: str | None = None
+        self._temp = tempfile.TemporaryDirectory(prefix="giong-mau-")  # the recording never outlives the dialog
         self.consent = tk.BooleanVar(value=False)
         self.columnconfigure(0, weight=1)
 
-        _label(self, "Tên giọng").grid(row=0, column=0, padx=20, pady=(20, 0), sticky="w")
+        _label(self, "Tên giọng").grid(row=0, column=0, padx=20, pady=(18, 0), sticky="w")
         self.name_entry = ctk.CTkEntry(self)
         self.name_entry.grid(row=1, column=0, padx=20, sticky="ew")
-        _label(self, f"File mẫu ({sample_seconds[0]:g}–{sample_seconds[1]:g} giây, WAV/MP3)").grid(row=2, column=0, padx=20, pady=(12, 0), sticky="w")
-        row = ctk.CTkFrame(self, fg_color="transparent")
-        row.grid(row=3, column=0, padx=20, sticky="ew")
-        row.columnconfigure(0, weight=1)
-        self.file_label = _label(row, "Chưa chọn file")
-        self.file_label.grid(row=0, column=0, sticky="ew")
-        ctk.CTkButton(row, text="Chọn file…", width=110, command=self._choose).grid(row=0, column=1)
+        self.source = ctk.CTkSegmentedButton(self, values=[_FROM_FILE, _FROM_MIC], command=lambda _v: self._source_changed())
+        self.source.set(_FROM_FILE)
+        self.source.grid(row=2, column=0, padx=20, pady=(12, 6), sticky="w")
+
+        self.file_box = ctk.CTkFrame(self, fg_color="transparent")
+        self.file_box.grid(row=3, column=0, padx=20, sticky="ew")
+        self.file_box.columnconfigure(0, weight=1)
+        _label(self.file_box, f"File mẫu ({self.low:g}–{self.high:g} giây, WAV/MP3/M4A/OGG, tối đa 10 MB)").grid(row=0, column=0, columnspan=2, sticky="w")
+        self.file_label = _label(self.file_box, "Chưa chọn file")
+        self.file_label.grid(row=1, column=0, sticky="ew", pady=4)
+        ctk.CTkButton(self.file_box, text="Chọn file…", width=110, command=self._choose).grid(row=1, column=1)
+
+        self.mic_box = ctk.CTkFrame(self, fg_color="transparent")
+        self.mic_box.grid(row=3, column=0, padx=20, sticky="ew")
+        self.mic_box.columnconfigure(0, weight=1)
+        _label(self.mic_box, f"Đọc to đoạn dưới đây ở nơi yên tĩnh ({self.low:g}–{self.high:g} giây, nên đọc khoảng một phút)",
+               wraplength=530).grid(row=0, column=0, sticky="w")
+        _label(self.mic_box, CLONE_SCRIPT, wraplength=520, font=theme.font(13, serif=True)).grid(row=1, column=0, sticky="w", pady=6)
+        controls = ctk.CTkFrame(self.mic_box, fg_color="transparent")
+        controls.grid(row=2, column=0, sticky="w")
+        self.record_btn = ctk.CTkButton(controls, text="● Bắt đầu ghi", width=140, command=self._toggle_record)
+        self.record_btn.pack(side="left")
+        self.play_btn = ctk.CTkButton(controls, text="▶ Nghe lại", width=100, state="disabled", command=self._play, **theme.SECONDARY)
+        self.play_btn.pack(side="left", padx=8)
+        self.record_label = _label(self.mic_box, "Chưa ghi âm", text_color=theme.MUTED)
+        self.record_label.grid(row=3, column=0, sticky="w", pady=(4, 0))
+        self.mic_box.grid_remove()
 
         opts = ctk.CTkFrame(self, fg_color="transparent")
         opts.grid(row=4, column=0, padx=20, pady=12, sticky="w")
@@ -327,34 +369,110 @@ class CloneVoiceDialog(ModalDialog):
             self, text="Tôi xác nhận đây là giọng của tôi hoặc tôi được\nchủ giọng đồng ý.",
             variable=self.consent, command=self._refresh,
         ).grid(row=5, column=0, padx=20, sticky="w")
-        self.status = _label(self, "", text_color=_ERROR_COLOR, wraplength=470)
-        self.status.grid(row=6, column=0, padx=20, pady=(10, 0), sticky="w")
+        self.status = _label(self, "", text_color=_ERROR_COLOR, wraplength=530)
+        self.status.grid(row=6, column=0, padx=20, pady=(8, 0), sticky="w")
         buttons = ctk.CTkFrame(self, fg_color="transparent")
-        buttons.grid(row=7, column=0, padx=20, pady=16, sticky="e")
+        buttons.grid(row=7, column=0, padx=20, pady=14, sticky="e")
         ctk.CTkButton(buttons, text="Hủy", width=90, **theme.SECONDARY, command=self.close).pack(side="left", padx=(0, 8))
         self.create_btn = ctk.CTkButton(buttons, text="Tạo giọng", width=110, state="disabled", command=self._create)
         self.create_btn.pack(side="left")
+
+    @property
+    def sample(self) -> Path | None:
+        """The sample that will be uploaded: from the tab on screen."""
+        return self.recorded if self.source.get() == _FROM_MIC else self.picked
+
+    def _source_changed(self) -> None:
+        if self.recorder.recording:
+            self._stop_record()
+        if self.source.get() == _FROM_MIC:
+            self.file_box.grid_remove()
+            self.mic_box.grid()
+        else:
+            self.mic_box.grid_remove()
+            self.file_box.grid()
+        self.status.configure(text="")
+        self._refresh()
 
     def _choose(self) -> None:
         chosen = self.pick_file(
             title="Chọn file mẫu", filetypes=[("Audio", "*.wav *.mp3 *.m4a *.ogg")])
         if chosen:
-            self.sample = Path(chosen)
-            self.file_label.configure(text=self.sample.name)
+            self.picked = Path(chosen)
+            self.file_label.configure(text=self.picked.name)
             self._refresh()
 
+    # -- recording ------------------------------------------------------------------------------------------
+
+    def _toggle_record(self) -> None:
+        if self.recorder.recording:
+            self._stop_record()
+            return
+        if self.ctx.reader.is_playing:
+            self.ctx.reader.toggle()  # pause: the book must not be recorded along with the voice
+        try:
+            self.recorder.start()
+        except RecorderError as exc:
+            self.status.configure(text=str(exc), text_color=_ERROR_COLOR)
+            return
+        self.recorded = None
+        self.status.configure(text="")
+        self.record_btn.configure(text="■ Dừng ghi")
+        self.play_btn.configure(state="disabled")
+        self._refresh()
+        self._tick()
+
+    def _tick(self) -> None:
+        if not self.recorder.recording:
+            return
+        seconds = self.recorder.seconds
+        self.record_label.configure(text=f"● Đang ghi… {int(seconds)} / {self.high:g} giây", text_color=theme.DANGER)
+        if seconds >= self.high:
+            self._stop_record()
+        else:
+            self._tick_job = self.after(200, self._tick)
+
+    def _stop_record(self) -> None:
+        if self._tick_job:
+            self.after_cancel(self._tick_job)
+            self._tick_job = None
+        seconds = self.recorder.stop()
+        self.record_btn.configure(text="● Ghi lại")
+        if seconds < self.low:
+            self.recorded = None
+            self.record_label.configure(text=f"Đoạn ghi chỉ dài {int(seconds)} giây. Hãy ghi ít nhất {self.low:g} giây.", text_color=theme.DANGER)
+        else:
+            self.recorded = self.recorder.save(Path(self._temp.name) / "ghi-am.wav")
+            self.record_label.configure(text=f"Đã ghi {int(seconds)} giây.", text_color=theme.SUCCESS)
+            self.play_btn.configure(state="normal")
+        self._refresh()
+
+    def _play(self) -> None:
+        if self.recorded:
+            self.ctx.output.play(self.recorded.read_bytes(), "wav")
+
+    def close(self) -> None:
+        if self._tick_job:
+            self.after_cancel(self._tick_job)
+            self._tick_job = None
+        self.recorder.stop()  # never leave the microphone open
+        super().close()
+
+    # -- upload ------------------------------------------------------------------------------------------------
+
     def _refresh(self) -> None:
-        ready = self.sample is not None and self.consent.get()
+        ready = self.sample is not None and self.consent.get() and not self.recorder.recording
         self.create_btn.configure(state="normal" if ready else "disabled")
 
     def _create(self) -> None:
         name = self.name_entry.get().strip()
-        if not name or not self.sample or not self.consent.get():
-            self.status.configure(text="Hãy nhập tên, chọn file mẫu và tick đồng thuận.")
+        sample = self.sample
+        if not name or not sample or not self.consent.get() or self.recorder.recording:
+            self.status.configure(text="Hãy nhập tên, chọn file mẫu hoặc ghi âm, và tick đồng thuận.", text_color=_ERROR_COLOR)
             return
         self.create_btn.configure(state="disabled")
         self.status.configure(text="Đang tạo giọng… (có thể mất vài chục giây)", text_color=_WARN_COLOR)
-        sample, language = self.sample, self.language.get()
+        language = self.language.get()
         gender = "female" if self.gender.get() == "Nữ" else "male"
         self.ctx.ui.run_in_thread(
             lambda: self.ctx.api.clone_voice(sample, name, language, gender, consent=True),
@@ -1290,3 +1408,79 @@ class AddToCollectionDialog(ModalDialog):
 
         self.ctx.ui.run_in_thread(work, self.guard(lambda _r: (self.new_entry.delete(0, "end"), self.ctx.app.toast(f'Đã tạo "{name}" và thêm sách.'), self._load())),
                                   self.guard(lambda exc: self.ctx.app.show_error(error_text(exc))))
+
+
+# ============================================================ S03 – Chọn giọng (có bộ lọc)
+
+
+class VoicePickerDialog(ModalDialog):
+    """Chọn giọng (Phòng Đọc): filter the voices, listen to one, pick it. With `none_label` there is an extra first
+    choice whose voice id is "" (one voice for everything)."""
+
+    def __init__(self, master: tk.Misc, ctx: AppContext, title: str, selected: str, on_pick: Callable[[str], None],
+                 none_label: str | None = None):
+        super().__init__(master, title, 730, 600)
+        self.ctx, self.selected, self.on_pick, self.none_label = ctx, selected, on_pick, none_label
+        self.shown: list[dict[str, Any]] = []
+        self.columnconfigure(0, weight=1)
+        self.rowconfigure(2, weight=1)
+        self.filter_bar = VoiceFilterBar(self, self._render)
+        self.filter_bar.grid(row=0, column=0, padx=16, pady=(14, 4), sticky="ew")
+        self.status = _label(self, "", text_color=_WARN_COLOR, wraplength=620)
+        self.status.grid(row=1, column=0, padx=18, sticky="w")
+        self.list = ctk.CTkScrollableFrame(self, fg_color="transparent")
+        self.list.grid(row=2, column=0, padx=12, sticky="nsew")
+        self.list.columnconfigure(0, weight=1)
+        buttons = ctk.CTkFrame(self, fg_color="transparent")
+        buttons.grid(row=3, column=0, padx=16, pady=12, sticky="ew")
+        ctk.CTkButton(buttons, text="+ Thêm giọng mới…", width=160, command=self._add_voice, **theme.SECONDARY).pack(side="left")
+        ctk.CTkButton(buttons, text="Đóng", width=90, command=self.close).pack(side="right")
+        self._render()
+
+    def _render(self) -> None:
+        self.shown = voices_for_picking(self.filter_bar.apply(self.ctx.app.voices))
+        for child in self.list.winfo_children():
+            child.destroy()
+        row = 0
+        if self.none_label is not None:
+            self._row(row, "", self.none_label, "")
+            row += 1
+        for voice in self.shown:
+            mine = ("  · Giọng chung" if voice.get("is_mine") is False else "  · Giọng của tôi") if voice.get("is_custom") else ""
+            self._row(row, voice["voice_id"], (voice.get("display_name") or voice["voice_id"]) + mine, voice_detail(voice))
+            row += 1
+        if not self.shown:
+            _label(self.list, "Không có giọng nào khớp bộ lọc.", text_color=theme.MUTED).grid(row=row, column=0, pady=20)
+
+    def _row(self, row: int, voice_id: str, name: str, detail: str) -> None:
+        on = voice_id == self.selected
+        card = ctk.CTkFrame(self.list, corner_radius=10, fg_color=theme.ACCENT_SOFT if on else theme.SURFACE, border_width=1,
+                            border_color=theme.ACCENT if on else theme.BORDER)
+        card.grid(row=row, column=0, sticky="ew", pady=2)
+        card.columnconfigure(0, weight=1)
+        ctk.CTkButton(card, text=("✓ " if on else "") + name, anchor="w", height=26, font=theme.font(13, "bold"),
+                      command=lambda: self._pick(voice_id), **theme.GHOST).grid(row=0, column=0, sticky="ew", padx=6, pady=(4, 0))
+        if detail:
+            _label(card, detail, text_color=theme.MUTED, font=theme.font(11), wraplength=500).grid(row=1, column=0, sticky="w", padx=16, pady=(0, 6))
+        if voice_id:
+            ctk.CTkButton(card, text="▶", width=40, command=lambda: self._preview(voice_id), **theme.SECONDARY).grid(row=0, column=1, rowspan=2, padx=8, pady=6)
+
+    def _pick(self, voice_id: str) -> None:
+        self.close()
+        self.on_pick(voice_id)
+
+    def _preview(self, voice_id: str) -> None:
+        self.status.configure(text="Đang tải giọng nghe thử…", text_color=_WARN_COLOR)
+        if self.ctx.reader.is_playing:
+            self.ctx.reader.toggle()  # pause the book while listening to a sample
+
+        def work() -> None:
+            data, ext = self.ctx.api.preview_voice(voice_id)
+            self.ctx.output.play(data, ext)
+
+        self.ctx.ui.run_in_thread(work, self.guard(lambda _r: self.status.configure(text="")),
+                                  self.guard(lambda exc: self.status.configure(text=error_text(exc), text_color=_ERROR_COLOR)))
+
+    def _add_voice(self) -> None:
+        self.close()
+        self.ctx.app.open_voices()

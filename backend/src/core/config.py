@@ -40,7 +40,7 @@ class Settings(BaseModel):
 
     # ElevenLabs (used when TTS_PROVIDER=elevenlabs)
     elevenlabs_api_key: str | None = Field(default_factory=lambda: os.getenv("ELEVENLABS_API_KEY") or None)
-    elevenlabs_model: str = Field(default_factory=lambda: os.getenv("ELEVENLABS_MODEL", "eleven_turbo_v2_5"))
+    elevenlabs_model: str = Field(default_factory=lambda: os.getenv("ELEVENLABS_MODEL", "eleven_v4_turbo"))
     elevenlabs_language: str = Field(default_factory=lambda: os.getenv("ELEVENLABS_LANGUAGE", "vi"))
     elevenlabs_default_voice: str = Field(default_factory=lambda: os.getenv("ELEVENLABS_DEFAULT_VOICE", "EXAVITQu4vr4xnSDxMaL"))
     # "id:Name:gender,..." used when the key may not list voices. These four work on the free plan.

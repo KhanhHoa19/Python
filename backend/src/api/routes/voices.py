@@ -42,7 +42,7 @@ def list_voices(user: User = Depends(current_user)) -> VoiceListResponse:
         voices = [
             VoiceResponse(
                 voice_id=v.voice_id, display_name=v.display_name, provider=provider.provider_name,
-                language=v.language, gender=v.gender, style=v.style,
+                language=v.language, gender=v.gender, style=v.style, description=v.description,
             )
             for v in provider.list_voices()
         ]
@@ -83,7 +83,7 @@ def clone_voice(
     consent: bool = Form(False),
     user: User = Depends(current_user),
 ) -> VoiceResponse:
-    """Create a custom voice from a 5-15 second sample. Requires explicit consent."""
+    """Create a custom voice from a sample (the provider says how long: `clone_sample_seconds`). Requires explicit consent."""
     if not consent:
         raise HTTPException(400, "Consent is required to clone a voice.")
 

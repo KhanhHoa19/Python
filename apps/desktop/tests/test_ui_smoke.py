@@ -735,3 +735,101 @@ def test_admin_collections_and_audit_sections(fake_tk, admin_api, tmp_path) -> N
             ("Thêm sách vào bộ sưu tập", "Nổi bật tuần này: Có nhật ký"), ("Tạo bộ sưu tập", "Nổi bật tuần này")]
     finally:
         admin.ui.close()
+
+
+def test_clone_dialog_records_from_the_microphone_and_releases_it(app, tmp_path) -> None:
+    from player.recorder import RATE, Recorder
+    from ui.dialogs import CloneVoiceDialog
+
+    events: list[str] = []
+
+    class Mic:
+        def __init__(self, on_chunk):
+            self.on_chunk = on_chunk
+
+        def pause(self, paused: int) -> None:
+            events.append(f"pause {paused}")
+            if not paused:
+                self.on_chunk(b"\x00\x00" * (RATE * 12))  # twelve seconds arrive
+
+        def close(self) -> None:
+            events.append("closed")
+
+    dialog = CloneVoiceDialog(app, app.ctx, on_created=lambda v: None, sample_seconds=(10, 120), recorder=Recorder(Mic))
+    dialog.source.set("Ghi âm")
+    dialog._source_changed()
+    assert dialog.sample is None
+    dialog._toggle_record()
+    assert dialog.recorder.recording and dialog.sample is None
+    dialog._toggle_record()
+    assert events == ["pause 0", "pause 1", "closed"] and dialog.sample is not None
+    assert dialog.sample.read_bytes()[:4] == b"RIFF" and dialog.sample.stat().st_size == 44 + RATE * 12 * 2
+
+    short = CloneVoiceDialog(app, app.ctx, on_created=lambda v: None, sample_seconds=(30, 120), recorder=Recorder(Mic))
+    short.source.set("Ghi âm")
+    short._toggle_record()
+    short._toggle_record()
+    assert short.sample is None  # too short to clone from
+
+    open_one = CloneVoiceDialog(app, app.ctx, on_created=lambda v: None, sample_seconds=(10, 120), recorder=Recorder(Mic))
+    open_one._toggle_record()
+    open_one.close()
+    assert not open_one.recorder.recording and events[-1] == "closed"  # closing never leaves the microphone open
+
+
+def test_recorder_reports_a_machine_without_a_microphone() -> None:
+    import pytest
+
+    from player.recorder import Recorder, RecorderError
+
+    def broken(_on_chunk):
+        raise OSError("no device")
+
+    with pytest.raises(RecorderError, match="Không mở được micro"):
+        Recorder(broken).start()
+
+
+def test_voices_tab_filters_narrow_the_list_and_reset_between_groups(app) -> None:
+    tab = app.voices_tab
+    tab.refresh()
+    pump(app)
+    tab.data = {**tab.data, "voices": [
+        {"voice_id": "a", "display_name": "Mai", "language": "vi", "gender": "female", "style": "Kể chuyện", "is_custom": False},
+        {"voice_id": "b", "display_name": "Roger", "language": "en", "gender": "male", "style": "Trò chuyện", "is_custom": False}]}
+    tab._render()
+    tab.filter_bar.choose("language", "Tiếng Việt")
+    assert [v["voice_id"] for v in tab.shown] == ["a"]
+    tab.filter_bar.choose("gender", "Nam")
+    assert tab.shown == []
+    tab.filter_bar.clear()
+    assert len(tab.shown) == 2
+    tab.filter_bar.choose("style", "Trò chuyện")
+    tab.group.set("Giọng của tôi")
+    tab._render()
+    tab.group.set("Giọng hệ thống")
+    tab._render()
+    assert len(tab.shown) == 2 and not any(tab.filter_bar.chosen.values())
+
+
+def test_reading_room_picks_voices_through_a_filtered_picker(app) -> None:
+    from ui.dialogs import VoicePickerDialog
+
+    app.voices = [
+        {"voice_id": "en1", "display_name": "Roger", "language": "en", "gender": "male", "style": "Trò chuyện"},
+        {"voice_id": "vi1", "display_name": "Mai", "language": "vi", "gender": "female", "style": "Kể chuyện"},
+        {"voice_id": "me", "display_name": "Của tôi", "language": "vi", "gender": "male", "is_custom": True, "is_mine": True}]
+    reader = app.reader_tab
+    reader.set_voices(app.voices, "en1")
+    picked: list[str] = []
+    dialog = VoicePickerDialog(app, app.ctx, "Chọn giọng nhân vật", "", picked.append, none_label="Một giọng")
+    assert [v["voice_id"] for v in dialog.shown] == ["me", "vi1", "en1"]  # own clones, then Vietnamese
+    dialog.filter_bar.choose("language", "Tiếng Việt")
+    dialog.filter_bar.choose("gender", "Nữ")
+    assert [v["voice_id"] for v in dialog.shown] == ["vi1"]
+    dialog._pick("vi1")
+    assert picked == ["vi1"]
+    reader._character_chosen("vi1")  # what picking does for the character voice
+    pump(app)
+    assert app.ctx.reader.character_voice == "vi1" and app.ctx.api.get_settings()["character_voice"] == "vi1"
+    reader._voice_chosen("vi1")
+    assert app.current_voice_id == "vi1"

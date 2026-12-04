@@ -18,11 +18,11 @@ from ui.dialogs import (
     ChapterListDialog,
     NoteDialog,
     SleepTimerDialog,
+    VoicePickerDialog,
 )
-from ui.viewmodels import EMOTIONS, describe_voice, format_number
+from ui.viewmodels import EMOTIONS, format_number
 
 WINDOW_RADIUS = 60  # sentences rendered on each side of the current one
-_ADD_VOICE = "+ Thêm giọng mới…"
 _ONE_VOICE = "Một giọng (không phân vai)"
 _STATE_TEXT = {"playing": "● Đang phát", "paused": "❚❚ Tạm dừng", "stopped": "■ Đã dừng", "finished": "✔ Đã đọc xong"}
 
@@ -34,7 +34,6 @@ class ReaderTab(ctk.CTkFrame):
         super().__init__(master, fg_color="transparent")
         self.ctx = ctx
         self._window: tuple[int, int] | None = None
-        self._voice_by_label: dict[str, str] = {}
         self._state = "stopped"
         self.columnconfigure(0, weight=1)
         self.rowconfigure(1, weight=1)
@@ -61,13 +60,14 @@ class ReaderTab(ctk.CTkFrame):
         ctk.CTkButton(header, text="Đổi tài liệu", width=110, command=self._pick_book,
                       **theme.SECONDARY).grid(row=0, column=2, padx=6)
         ctk.CTkLabel(header, text="Giọng", text_color=theme.TEXT_2).grid(row=0, column=3, padx=(10, 4))
-        self.voice_box = ctk.CTkComboBox(header, values=[""], width=260, state="readonly", command=self._voice_chosen)
-        self.voice_box.grid(row=0, column=4)
+        self._voices: list[dict[str, Any]] = []
+        self._voice_id = ""
+        self.voice_btn = ctk.CTkButton(header, text="Chọn giọng ▾", width=260, anchor="w", command=self._pick_voice, **theme.SECONDARY)
+        self.voice_btn.grid(row=0, column=4)
         ctk.CTkLabel(header, text="Giọng nhân vật", text_color=theme.TEXT_2).grid(row=1, column=3, padx=(10, 4), pady=(6, 0))
-        self.character_box = ctk.CTkComboBox(header, values=[_ONE_VOICE], width=260, state="readonly",
-                                             command=self._character_chosen)
-        self.character_box.set(_ONE_VOICE)
-        self.character_box.grid(row=1, column=4, pady=(6, 0))
+        self.character_btn = ctk.CTkButton(header, text=f"{_ONE_VOICE} ▾", width=260, anchor="w", command=self._pick_character,
+                                           **theme.SECONDARY)
+        self.character_btn.grid(row=1, column=4, pady=(6, 0))
 
         self.text = ctk.CTkTextbox(self, wrap="word", font=theme.font(17, serif=True), spacing3=8, border_spacing=12)
         self.text.grid(row=1, column=0, sticky="nsew", pady=4)
@@ -183,22 +183,27 @@ class ReaderTab(ctk.CTkFrame):
         self._show_state("stopped")
 
     def set_voices(self, voices: list[dict[str, Any]], selected_id: str | None) -> None:
-        self._voice_by_label = {describe_voice(v): v["voice_id"] for v in voices}
-        labels = list(self._voice_by_label) + [_ADD_VOICE]
-        self.voice_box.configure(values=labels)
-        chosen = next((label for label, vid in self._voice_by_label.items() if vid == selected_id), None)
-        self.voice_box.set(chosen or (labels[0] if self._voice_by_label else ""))
-        self.character_box.configure(values=[_ONE_VOICE] + list(self._voice_by_label))
+        self._voices, self._voice_id = voices, selected_id or ""
+        self.voice_btn.configure(text=f"{self._voice_name(self._voice_id) or 'Chọn giọng'} ▾")
         self.show_character_voice()
 
-    def show_character_voice(self) -> None:
-        """Show the saved character voice (or "none") in its box."""
-        current = self.ctx.app.settings.get("character_voice") or ""
-        label = next((lbl for lbl, vid in self._voice_by_label.items() if vid == current), None)
-        self.character_box.set(label or _ONE_VOICE)
+    def _voice_name(self, voice_id: str) -> str:
+        found = next((v for v in self._voices if v["voice_id"] == voice_id), None)
+        return (found.get("display_name") or voice_id) if found else voice_id
 
-    def _character_chosen(self, label: str) -> None:
-        voice = self._voice_by_label.get(label, "")
+    def show_character_voice(self) -> None:
+        """Show the saved character voice (or "none") on its button."""
+        current = self.ctx.app.settings.get("character_voice") or ""
+        self.character_btn.configure(text=f"{self._voice_name(current) if current else _ONE_VOICE} ▾")
+
+    def _pick_voice(self) -> None:
+        VoicePickerDialog(self, self.ctx, "Chọn giọng dẫn chuyện", self._voice_id, self._voice_chosen)
+
+    def _pick_character(self) -> None:
+        VoicePickerDialog(self, self.ctx, "Chọn giọng nhân vật", self.ctx.app.settings.get("character_voice") or "",
+                          self._character_chosen, none_label=_ONE_VOICE)
+
+    def _character_chosen(self, voice: str) -> None:
         self.ctx.reader.set_character_voice(voice)  # takes effect at once, before the server has answered
         settings = {**{k: self.ctx.app.settings[k] for k in ("prefetch_count", "default_speed", "default_voice", "daily_char_limit")},
                     "character_voice": voice}
@@ -214,12 +219,8 @@ class ReaderTab(ctk.CTkFrame):
     def set_speed_label(self, speed: float) -> None:
         self.speed_buttons.set(f"{speed}x")
 
-    def _voice_chosen(self, label: str) -> None:
-        if label == _ADD_VOICE:
-            self.ctx.app.open_voices()
-            self.set_voices(self.ctx.app.voices, self.ctx.app.current_voice_id)
-            return
-        self.ctx.app.select_voice(self._voice_by_label[label])
+    def _voice_chosen(self, voice_id: str) -> None:
+        self.ctx.app.select_voice(voice_id)
 
     def _speed_chosen(self, label: str) -> None:
         self.ctx.reader.set_speed(float(label.rstrip("x")))

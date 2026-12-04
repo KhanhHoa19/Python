@@ -144,14 +144,19 @@ def test_jump_while_playing_restarts_from_new_sentence(output: FakeOutput) -> No
     controller.stop()
 
 
-def test_speed_change_restarts_and_requests_new_speed(output: FakeOutput) -> None:
+def test_speed_change_restarts_and_stretches_the_audio_on_this_machine(output: FakeOutput, monkeypatch) -> None:
+    from player import controller as controller_module
+
+    stretched: list[float] = []
+    monkeypatch.setattr(controller_module, "change_speed", lambda data, ext, speed: (stretched.append(speed), (data, ext))[1])
     output.duration = 0.2
     api = FakeApi(sentences=6)
     controller, _ = make(api, output)
     controller.play()
     assert wait_for(lambda: output.played)
     controller.set_speed(1.5)
-    assert wait_for(lambda: any(r[1] == 1.5 for r in api.audio_requests))
+    assert wait_for(lambda: 1.5 in stretched)
+    assert {r[1] for r in api.audio_requests} == {1.0}  # the server always makes (and caches) normal speed
     controller.stop()
 
 

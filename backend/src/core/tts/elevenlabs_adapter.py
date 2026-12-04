@@ -4,12 +4,17 @@ API (https://elevenlabs.io/docs/api-reference): POST /v1/text-to-speech/{voice_i
 The key goes in the `xi-api-key` header, only to api.elevenlabs.io, and never into a log or an error message.
 
 A key can be restricted to a few permissions. One that may only convert text to speech cannot list voices, so
-`list_voices` falls back to the voices named in ELEVENLABS_VOICES. Voice cloning is not offered here."""
+`list_voices` falls back to the voices named in ELEVENLABS_VOICES. Voice cloning is ElevenLabs' Instant Voice Cloning:
+it needs a paid plan, and a key or plan without it is refused with the service's own message."""
 
 from __future__ import annotations
 
+import json
 import logging
+import mimetypes
+import re
 import threading
+from pathlib import Path
 from typing import Any
 
 import httpx
@@ -28,6 +33,12 @@ logger = logging.getLogger(__name__)
 API = "https://api.elevenlabs.io"
 MP3_BYTES_PER_SECOND = 128_000 / 8  # output_format=mp3_44100_128
 MIN_SPEED, MAX_SPEED = 0.7, 1.2  # the range ElevenLabs accepts
+# ElevenLabs' `use_case` label -> the style readers filter by.
+USE_CASES = {
+    "narrative_story": "Kể chuyện", "narration": "Kể chuyện", "conversational": "Trò chuyện",
+    "informative_educational": "Giáo dục, thông tin", "social_media": "Mạng xã hội", "entertainment_tv": "Giải trí, truyền hình",
+    "characters_animation": "Nhân vật hoạt hình", "characters": "Nhân vật hoạt hình", "advertisement": "Quảng cáo", "news": "Tin tức",
+}
 
 _client: httpx.Client | None = None
 _client_lock = threading.Lock()
@@ -50,6 +61,19 @@ def _message(response: httpx.Response) -> str:
     except ValueError:
         pass
     return f"HTTP {response.status_code}"
+
+
+def _voice_info(voice: dict[str, Any], fallback_language: str) -> VoiceInfo:
+    """One entry of GET /v1/voices. "Roger - Laid-Back, Casual" is split into the name and the description, and the
+    language is the voice's own (an English voice can read Vietnamese, but it is not a Vietnamese voice)."""
+    labels = voice.get("labels") or {}
+    full = voice.get("name") or voice["voice_id"]
+    parts = re.split(r"\s+[-–—]\s+", full, maxsplit=1)
+    use_case = labels.get("use_case")
+    return VoiceInfo(
+        voice_id=voice["voice_id"], display_name=parts[0], language=labels.get("language") or fallback_language,
+        gender=labels.get("gender"), style=USE_CASES.get(use_case, use_case.replace("_", " ").capitalize()) if use_case else None,
+        description=parts[1] if len(parts) > 1 else None)
 
 
 def parse_voices(spec: str, language: str) -> list[VoiceInfo]:
@@ -115,14 +139,36 @@ class ElevenLabsProvider(TTSProvider):
             response_time_seconds=time.perf_counter() - started,
         )
 
+    @property
+    def supports_cloning(self) -> bool:
+        return True
+
+    @property
+    def clone_sample_seconds(self) -> tuple[float, float]:
+        return (10.0, 120.0)  # a clone from less sounds poor; ElevenLabs advises one to two minutes at most
+
+    def clone_voice(self, sample_path: str, name: str, language: str = "vi") -> str:
+        path = Path(sample_path)
+        mime = mimetypes.guess_type(path.name)[0] or "application/octet-stream"
+        response = self._request(
+            "POST", "/v1/voices/add", data={"name": name, "labels": json.dumps({"language": language})},
+            files={"files": (path.name, path.read_bytes(), mime)})
+        voice_id = response.json().get("voice_id")
+        if not voice_id:
+            raise TTSProviderError("ElevenLabs did not return the new voice's id.")
+        return str(voice_id)
+
+    def delete_voice(self, voice_id: str) -> None:
+        try:
+            self._request("DELETE", f"/v1/voices/{voice_id}")
+        except TTSProviderError as exc:
+            if "does not exist" not in str(exc) and "(404)" not in str(exc) and "HTTP 404" not in str(exc):
+                raise  # already gone on ElevenLabs is fine: the entry here may then be removed
+
     def list_voices(self) -> list[VoiceInfo]:
         try:
             data = self._request("GET", "/v1/voices").json()
         except TTSProviderError as exc:  # a key without the voices_read permission, or the plan: use the configured list
             logger.info("Using ELEVENLABS_VOICES: %s", exc)
             return parse_voices(self._voices_spec, self._language)
-        return [
-            VoiceInfo(voice_id=v["voice_id"], display_name=v.get("name") or v["voice_id"], language=self._language,
-                      gender=(v.get("labels") or {}).get("gender"), style=(v.get("labels") or {}).get("descriptive"))
-            for v in data.get("voices", [])
-        ]
+        return [_voice_info(v, self._language) for v in data.get("voices", [])]

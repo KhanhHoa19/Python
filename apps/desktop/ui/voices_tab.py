@@ -11,7 +11,8 @@ import customtkinter as ctk
 from ui import theme
 from ui.common import AppContext, error_text
 from ui.dialogs import CloneVoiceDialog, RenameVoiceDialog
-from ui.viewmodels import clone_quota, split_voices
+from ui.viewmodels import clone_quota, split_voices, voice_detail
+from ui.voice_filter_bar import VoiceFilterBar
 
 _SYSTEM, _MINE = "Giọng hệ thống", "Giọng của tôi"
 
@@ -22,8 +23,9 @@ class VoicesTab(ctk.CTkFrame):
         self.ctx = ctx
         self.data: dict[str, Any] = {}
         self.shown: list[dict[str, Any]] = []
+        self._filtered_mine = False
         self.columnconfigure(0, weight=1)
-        self.rowconfigure(3, weight=1)
+        self.rowconfigure(4, weight=1)
 
         header = ctk.CTkFrame(self, fg_color="transparent")
         header.grid(row=0, column=0, sticky="ew", pady=(0, 12))
@@ -45,8 +47,10 @@ class VoicesTab(ctk.CTkFrame):
         self.group = ctk.CTkSegmentedButton(self, values=[_SYSTEM, _MINE], command=lambda _v: self._render())
         self.group.set(_SYSTEM)
         self.group.grid(row=2, column=0, sticky="w", pady=(0, 8))
+        self.filter_bar = VoiceFilterBar(self, self._render)
+        self.filter_bar.grid(row=3, column=0, sticky="ew", pady=(0, 4))
         self.list = ctk.CTkScrollableFrame(self, fg_color="transparent")
-        self.list.grid(row=3, column=0, sticky="nsew")
+        self.list.grid(row=4, column=0, sticky="nsew")
         self.list.columnconfigure(0, weight=1)
 
     # -- data ---------------------------------------------------------------------------------------------
@@ -78,11 +82,16 @@ class VoicesTab(ctk.CTkFrame):
         self.notice.configure(text=" ".join(n for n in notes if n), text_color=theme.WARNING)
 
         mine_tab = self.group.get() == _MINE
-        self.shown = mine if mine_tab else system
+        group = mine if mine_tab else system
+        if mine_tab != self._filtered_mine:  # each group starts unfiltered
+            self._filtered_mine = mine_tab
+            self.filter_bar.reset()
+        self.shown = self.filter_bar.apply(group)
         for child in self.list.winfo_children():
             child.destroy()
         if not self.shown:
-            ctk.CTkLabel(self.list, text="Bạn chưa có giọng riêng nào." if mine_tab else "Chưa có giọng nào.",
+            empty = "Không có giọng nào khớp bộ lọc." if group else "Bạn chưa có giọng riêng nào." if mine_tab else "Chưa có giọng nào."
+            ctk.CTkLabel(self.list, text=empty,
                          text_color=theme.MUTED).grid(row=0, column=0, pady=30)
         default = self.ctx.app.settings.get("default_voice")
         for row, voice in enumerate(self.shown):
@@ -97,8 +106,7 @@ class VoicesTab(ctk.CTkFrame):
         info.grid(row=0, column=0, sticky="w", padx=14, pady=10)
         ctk.CTkLabel(info, text=voice.get("display_name") or voice["voice_id"], anchor="w",
                      font=theme.font(14, "bold")).pack(anchor="w")
-        gender = {"female": "Nữ", "male": "Nam"}.get(str(voice.get("gender") or ""), "")
-        detail = " · ".join(p for p in (gender, str(voice.get("language") or "").upper(), voice.get("style") or "") if p)
+        detail = voice_detail(voice)
         tags = [t for t, on in (("✓ Mặc định", is_default),
                                 ("Giọng chung", voice.get("is_custom") and voice.get("is_public")),
                                 ("Riêng tư", voice.get("is_custom") and voice.get("is_mine") and not voice.get("is_public"))) if on]

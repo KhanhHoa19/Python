@@ -1,11 +1,12 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { ListTree, NotebookPen, Search, Star } from 'lucide-react';
+import { ChevronDown, ListTree, NotebookPen, Search, Star } from 'lucide-react';
 import { fetchBookChapters, fetchBookSentences } from '../api/booksApi.ts';
 import { fetchBookmark } from '../api/playerApi.ts';
 import { BookPickerDialog } from '../components/Dialogs/BookPickerDialog.tsx';
 import { createNote, updateNote } from '../api/notesApi.ts';
 import { EmotionChips } from '../components/common/EmotionChips.tsx';
 import { NoteDialog } from '../components/Dialogs/NoteDialog.tsx';
+import { VoicePickerDialog } from '../components/Dialogs/VoicePickerDialog.tsx';
 import { BookSearchDialog } from '../components/Dialogs/BookSearchDialog.tsx';
 import { ChapterListDialog } from '../components/Dialogs/ChapterListDialog.tsx';
 import { listAmbient } from '../api/ambientApi.ts';
@@ -22,14 +23,13 @@ import { useAsyncData } from '../hooks/useAsyncData.ts';
 import { useAudioPlayer } from '../hooks/useAudioPlayer.ts';
 import { useReaderShortcuts } from '../hooks/useReaderShortcuts.ts';
 import { SentenceSelection, readSentenceSelection, useTextSelection } from '../hooks/useTextSelection.ts';
-import { VoiceOptions } from '../components/common/VoiceOptions.tsx';
 import { chapterAt } from '../lib/chapters.ts';
 import { BookSentence, Chapter } from '../types/book.ts';
 import { sleepLabel } from '../lib/sleepTimer.ts';
 import { EmotionTag, Note } from '../types/note.ts';
 import { SPEED_LEVELS } from '../types/player.ts';
 
-const ADD_VOICE = '__add_voice__';
+const ONE_VOICE = 'Một giọng (không phân vai)';
 export const PAUSE_EVENT = 'audiobook:pause';
 
 interface ReaderPageProps {
@@ -122,6 +122,7 @@ const ReaderBody: React.FC<ReaderBodyProps> = ({ bookId, title, sentences, chapt
   const ambientTracks = useAsyncData(listAmbient, [ambientOpen]);
   const [tocOpen, setTocOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
+  const [picking, setPickingVoice] = useState<'narrator' | 'character' | null>(null);
   const [savedQuote, setSavedQuote] = useState<Note | null>(null);
   const [noteSelection, setNoteSelection] = useState<SentenceSelection | null>(null);
 
@@ -157,6 +158,8 @@ const ReaderBody: React.FC<ReaderBodyProps> = ({ bookId, title, sentences, chapt
       showError(err instanceof Error ? err.message : 'Không lưu được giọng nhân vật.');
     }
   };
+
+  const voiceName = (id: string): string => voices.find((v) => v.voice_id === id)?.display_name || id;
 
   const openNote = useCallback(() => {
     const current = readSentenceSelection(containerRef.current);
@@ -227,24 +230,18 @@ const ReaderBody: React.FC<ReaderBodyProps> = ({ bookId, title, sentences, chapt
             <button className="btn-secondary" onClick={() => setTocOpen(true)}><ListTree size={16} /> Mục lục</button>
           )}
           <button className="btn-secondary" onClick={onChangeBook}>Đổi tài liệu</button>
-          <label className="voice-picker">
+          <span className="voice-picker">
             <span>Giọng nhân vật</span>
-            <select value={settings?.character_voice ?? ''} onChange={(e) => void chooseCharacterVoice(e.target.value)} aria-label="Giọng nhân vật">
-              <option value="">Một giọng (không phân vai)</option>
-              <VoiceOptions voices={voices} extraValue={settings?.character_voice || null} />
-            </select>
-          </label>
-          <label className="voice-picker">
+            <button type="button" className="btn-secondary voice-button" onClick={() => setPickingVoice('character')} aria-label="Chọn giọng nhân vật">
+              {settings?.character_voice ? voiceName(settings.character_voice) : ONE_VOICE} <ChevronDown size={15} />
+            </button>
+          </span>
+          <span className="voice-picker">
             <span>Giọng dẫn chuyện</span>
-            <select
-              value={voiceId ?? ''}
-              onChange={(e) => (e.target.value === ADD_VOICE ? openVoices() : setVoiceId(e.target.value))}
-              aria-label="Giọng đọc"
-            >
-              <VoiceOptions voices={voices} extraValue={voiceId} />
-              <option value={ADD_VOICE}>+ Thêm giọng mới…</option>
-            </select>
-          </label>
+            <button type="button" className="btn-secondary voice-button" onClick={() => setPickingVoice('narrator')} aria-label="Chọn giọng đọc">
+              {voiceId ? voiceName(voiceId) : 'Chọn giọng'} <ChevronDown size={15} />
+            </button>
+          </span>
         </div>
       </div>
 
@@ -308,6 +305,17 @@ const ReaderBody: React.FC<ReaderBodyProps> = ({ bookId, title, sentences, chapt
           currentChapter={currentChapter?.chapter_index ?? null}
           onPick={(chapter) => player.playFrom(chapter.start_sentence_index)}
           onClose={() => setTocOpen(false)}
+        />
+      )}
+      {picking && (
+        <VoicePickerDialog
+          title={picking === 'character' ? 'Chọn giọng nhân vật' : 'Chọn giọng dẫn chuyện'}
+          voices={voices}
+          selected={(picking === 'character' ? settings?.character_voice : voiceId) ?? ''}
+          noneLabel={picking === 'character' ? ONE_VOICE : undefined}
+          onPick={(id) => (picking === 'character' ? void chooseCharacterVoice(id) : setVoiceId(id))}
+          onAddVoice={openVoices}
+          onClose={() => setPickingVoice(null)}
         />
       )}
       {searchOpen && <BookSearchDialog bookId={bookId} onPick={(hit) => player.playFrom(hit.sentence_index)} onClose={() => setSearchOpen(false)} />}

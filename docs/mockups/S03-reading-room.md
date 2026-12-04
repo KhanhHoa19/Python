@@ -105,3 +105,9 @@ Hộp thoại **Hẹn giờ tắt**: `15 phút` · `30 phút` · `45 phút` · `
 
 ## Tìm trong sách
 Nút `Tìm trong sách` mở hộp thoại: gõ ≥ 2 ký tự (không cần dấu, không phân biệt hoa thường) → danh sách tối đa 30 câu chứa cụm đó, mỗi câu kèm tên chương và số câu; bấm một câu để **nghe từ câu đó**. `GET /api/books/{id}/search?q=&limit=`.
+
+## Chọn giọng dẫn chuyện và giọng nhân vật
+Hai nút ở đầu Phòng Đọc (hiện tên giọng đang chọn) mở hộp thoại **Chọn giọng**: bộ lọc `Ngôn ngữ · Giới tính · Phong cách` như S04, danh sách xếp *giọng của tôi → giọng Việt → còn lại*, mỗi dòng có `▶` nghe thử; bấm tên giọng để chọn. Hộp giọng nhân vật có thêm lựa chọn đầu `Một giọng (không phân vai)`. Nút `+ Thêm giọng mới…` chuyển sang Kho Giọng Đọc.
+
+## Tốc độ đọc (cả hai client)
+Giọng luôn được tạo ở tốc độ thường; client tự đổi tốc độ (web: `playbackRate`; desktop: co giãn thời gian giữ nguyên cao độ, `player/speed.py`). Một file trong bộ nhớ đệm dùng cho mọi tốc độ.

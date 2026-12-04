@@ -147,3 +147,18 @@ def test_bell_badge_and_time_ago() -> None:
     assert time_ago("2026-11-29T12:00:00", now) == "2 ngày trước"
     assert time_ago("2026-10-01T12:00:00", now) == "1/10/2026"
     assert time_ago(None, now) == ""
+
+
+def test_voice_filters_offer_what_exists_and_combine() -> None:
+    from ui.viewmodels import filter_voices, voice_filter_options
+
+    voices = [{"voice_id": "a", "language": "vi-VN", "gender": "female", "style": "Kể chuyện"},
+              {"voice_id": "b", "language": "en", "gender": "Male", "style": "Trò chuyện"},
+              {"voice_id": "c", "language": "vi", "gender": "male", "style": "Kể chuyện"},
+              {"voice_id": "d", "language": "en", "gender": None, "style": None}]
+    assert voice_filter_options(voices, "language") == [("en", "Tiếng Anh"), ("vi", "Tiếng Việt")]
+    assert voice_filter_options(voices, "gender") == [("male", "Nam"), ("female", "Nữ")]
+    assert [v for v, _ in voice_filter_options(voices, "style")] == ["Kể chuyện", "Trò chuyện"]
+    assert [v["voice_id"] for v in filter_voices(voices, {"language": "vi", "gender": "", "style": ""})] == ["a", "c"]
+    assert [v["voice_id"] for v in filter_voices(voices, {"language": "vi", "gender": "male", "style": "Kể chuyện"})] == ["c"]
+    assert len(filter_voices(voices, {"language": "", "gender": "", "style": ""})) == 4

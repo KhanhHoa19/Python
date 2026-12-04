@@ -9,7 +9,8 @@ import { PageHeader } from '../components/common/PageHeader.tsx';
 import { EmptyState } from '../components/common/StateViews.tsx';
 import { useApp } from '../context/AppContext.tsx';
 import { useBlobAudio } from '../hooks/useBlobAudio.ts';
-import { cloneQuota, splitVoices } from '../lib/voices.ts';
+import { NO_FILTER, VoiceFilter, cloneQuota, filterVoices, splitVoices, voiceDetail } from '../lib/voices.ts';
+import { VoiceFilterBar } from '../components/common/VoiceFilterBar.tsx';
 import { Voice } from '../types/voice.ts';
 
 interface VoicesPageProps {
@@ -28,7 +29,10 @@ export const VoicesPage: React.FC<VoicesPageProps> = () => {
 
   const { system, mine } = useMemo(() => splitVoices(voices), [voices]);
   const quota = cloneQuota(voiceList);
-  const shown = tab === 'system' ? system : mine;
+  const [filter, setFilter] = useState<VoiceFilter>(NO_FILTER);
+  const group = tab === 'system' ? system : mine;
+  const shown = useMemo(() => filterVoices(group, filter), [group, filter]);
+  const filtering = !!(filter.language || filter.gender || filter.style);
   const defaultVoice = settings?.default_voice ?? null;
   const canClone = !!voiceList?.supports_cloning && !quota.full;
 
@@ -81,13 +85,17 @@ export const VoicesPage: React.FC<VoicesPageProps> = () => {
       {voiceList?.supports_cloning && quota.full && <p className="status-text warn">Bạn đã dùng hết {quota.max} giọng riêng. Hãy xóa một giọng để tạo giọng mới.</p>}
 
       <div className="segmented" role="tablist" aria-label="Nhóm giọng">
-        <button role="tab" aria-selected={tab === 'system'} className={tab === 'system' ? 'active' : ''} onClick={() => setTab('system')}>Giọng hệ thống ({system.length})</button>
-        <button role="tab" aria-selected={tab === 'mine'} className={tab === 'mine' ? 'active' : ''} onClick={() => setTab('mine')}>Giọng của tôi ({mine.length})</button>
+        <button role="tab" aria-selected={tab === 'system'} className={tab === 'system' ? 'active' : ''} onClick={() => { setTab('system'); setFilter(NO_FILTER); }}>Giọng hệ thống ({system.length})</button>
+        <button role="tab" aria-selected={tab === 'mine'} className={tab === 'mine' ? 'active' : ''} onClick={() => { setTab('mine'); setFilter(NO_FILTER); }}>Giọng của tôi ({mine.length})</button>
       </div>
+
+      <VoiceFilterBar voices={group} shown={shown.length} filter={filter} onChange={setFilter} />
 
       {message && <p className="status-text" role="status">{message}</p>}
 
-      {shown.length === 0 ? (
+      {shown.length === 0 && filtering ? (
+        <EmptyState title="Không có giọng nào khớp bộ lọc." hint="Bấm “Xóa lọc” hoặc đổi lựa chọn." />
+      ) : shown.length === 0 ? (
         <EmptyState title={tab === 'mine' ? 'Bạn chưa có giọng riêng nào.' : 'Chưa có giọng nào.'} hint={tab === 'mine' ? 'Tải lên một đoạn ghi âm ngắn để tạo giọng đọc của riêng bạn.' : undefined} />
       ) : (
         <ul className="studio-list">
@@ -99,7 +107,7 @@ export const VoicesPage: React.FC<VoicesPageProps> = () => {
                 <div className="studio-info">
                   <span className="studio-name">{voice.display_name || voice.voice_id}</span>
                   <span className="muted">
-                    {[voice.gender === 'female' ? 'Nữ' : voice.gender === 'male' ? 'Nam' : '', voice.language.toUpperCase(), voice.style ?? ''].filter(Boolean).join(' · ')}
+                    {voiceDetail(voice)}
                   </span>
                   <span className="chip-row">
                     {isDefault && <span className="chip static selected"><Check size={12} /> Mặc định</span>}

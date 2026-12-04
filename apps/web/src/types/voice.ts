@@ -4,6 +4,8 @@ export interface Voice {
   provider: string;
   language: string;
   gender: string | null;
+  /** The provider's own short words about the voice. */
+  description?: string | null;
   style: string | null;
   is_custom: boolean;
   consent_at: string | null;

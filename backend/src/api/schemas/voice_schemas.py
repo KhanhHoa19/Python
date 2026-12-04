@@ -12,6 +12,7 @@ class VoiceResponse(BaseModel):
     language: str = ""
     gender: str | None = None
     style: str | None = None
+    description: str | None = None
     is_custom: bool = False
     consent_at: str | None = None
     is_public: bool = False  # a system voice shared with everyone

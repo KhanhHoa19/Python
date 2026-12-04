@@ -23,7 +23,8 @@ class VoiceInfo:
     display_name: str
     language: str = ""
     gender: str | None = None
-    style: str | None = None
+    style: str | None = None  # what the voice suits ("Kể chuyện"…): the catalogue filters on it
+    description: str | None = None  # the provider's own short words about the voice
 
 
 @dataclass(frozen=True)
